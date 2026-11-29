@@ -535,9 +535,10 @@ def load_all() -> MultiState:
         logger.exception("통합 검색 후보 캐시 실패")
     try:
         # 유명 예외 낱말의 판은 설정(MARKLENS_FAMOUS_TOKENS — registry 기본, legacy 되돌리기)
-        # 엔진의 채점은 유명 예외 낱말을 접미어 분리로 쪼개지 않는다(v1.4.10 famous_no_split)
+        # 엔진의 채점은 엔진 규칙의 식별력 항목을 켠 모델(v1.4.10 famous_no_split·v1.4.11 의 정리
+        # 다섯 — ml/src/rules.py; 유명 상표 확인에는 그 항목을 뺀 사본 without_no_split 을 넘긴다)
         fresh.distinct = load_distinctiveness(with_goods=True, famous_tokens=config.FAMOUS_TOKENS,
-                                              famous_no_split=True)
+                                              engine=True)
     except Exception as exc:
         errors.append(f"식별력 모델: {type(exc).__name__}")
         logger.exception("식별력 모델 적재 실패 — multi_search 는 ModelNotReadyError")

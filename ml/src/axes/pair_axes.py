@@ -22,6 +22,9 @@
     5. 철자 버전(2026-11-20): x2_text 는 `spelling_version`(기본 1) 정의로 계산한다 — 서비스는 통합
        모델 JSON 이 요구하는 버전(`risk_model.spelling_version`)을 넘기고, `model_features` 가 그
        버전을 `x2_text_version` 으로 실어 런타임이 모델과 맞는지 검사한다(x2_ortho 모듈 설명).
+    7. 유명 표기의 조각(2026-11-29, v1.4.11 famous_piece_generic): 한쪽 이름의 유명 예외 낱말
+       (v1.4.10 부터 쪼개지 않는 꼴)의 v1.4.9 조각이 이 쌍의 약한 낱말로 다른 이름에도 있으면, 이
+       쌍에서만 그 낱말을 조각으로 나눠 견준다(`Distinctiveness.pair_names` — v1.4.9 와 같은 비교).
     6. 관념 점수 방식(2026-11-29, v1.4.8): `x3_scorer` — labse 는 x3_pieces(LaBSE + 결함 둘 수정 +
        후보 이름 조각 비교, 관념 후보 풀·뜻 유사 목록과 같은 점수), minilm(기본)은 v1.4.7 그대로
        (semantic_similarity). 서비스는 설정 MARKLENS_X3_SCORER(기본 labse)를 넘기고, 서비스를
@@ -155,6 +158,9 @@ def compute_pair_axes(
     b = model.split_goods_suffix(clean_name(name_b))
     codes_a, codes_b = normalize_codes(goods_a), normalize_codes(goods_b)
     goods = (codes_a | codes_b) or None
+    # 유명 표기의 v1.4.9 조각이 이 쌍의 공통 약한 낱말이면 이 쌍에서만 조각으로 견준다(v1.4.11
+    # famous_piece_generic — 엽기떡볶이 ↔ … 떡볶이; 그 밖의 쌍은 이름 그대로, 항목이 꺼져 있으면 늘)
+    a, b = model.pair_names(a, b, goods)
     generic = model.pair_generic(a, b, goods, weak_run_version=weak_run_version)
 
     x1_raw = phonetic_similarity(a, b, extra_generic=generic)
