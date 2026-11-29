@@ -22,6 +22,11 @@
     5. 철자 버전(2026-11-20): x2_text 는 `spelling_version`(기본 1) 정의로 계산한다 — 서비스는 통합
        모델 JSON 이 요구하는 버전(`risk_model.spelling_version`)을 넘기고, `model_features` 가 그
        버전을 `x2_text_version` 으로 실어 런타임이 모델과 맞는지 검사한다(x2_ortho 모듈 설명).
+    6. 관념 점수 방식(2026-11-29, v1.4.8): `x3_scorer` — labse 는 x3_pieces(LaBSE + 결함 둘 수정 +
+       후보 이름 조각 비교, 관념 후보 풀·뜻 유사 목록과 같은 점수), minilm(기본)은 v1.4.7 그대로
+       (semantic_similarity). 서비스는 설정 MARKLENS_X3_SCORER(기본 labse)를 넘기고, 서비스를
+       거치지 않는 학습 특징·분석 스크립트는 기본 minilm 그대로다. 판정(has_meaning_both)은 두
+       방식이 같다.
 """
 
 from __future__ import annotations
@@ -31,6 +36,7 @@ import unicodedata
 from dataclasses import dataclass
 from typing import Iterable
 
+from . import x3_pieces
 from . import x3_semantic as x3
 from .distinctiveness import DEFAULT_WEAK_RUN_VERSION, Distinctiveness
 from .x1_phonetic import has_pronunciation, phonetic_similarity
@@ -132,6 +138,7 @@ def compute_pair_axes(
     x3_enabled: bool = True,
     spelling_version: int = DEFAULT_SPELLING_VERSION,
     weak_run_version: int = DEFAULT_WEAK_RUN_VERSION,
+    x3_scorer: str = x3.SCORER_MINILM,
 ) -> PairAxes:
     """질의 이름 A 와 후보 이름 B 의 축 점수·요부 정보. 이름이 비면 호출하지 않는다(엔진이 결측
     처리).
@@ -141,7 +148,7 @@ def compute_pair_axes(
     결측으로 본다. spelling_version 은 x2_text 의 철자 정의(기본 1 — v1.3·v1.4 와 지금 서비스).
     weak_run_version 은 식별력 결합 규칙의 약한 토큰열 정의(기본 2 = v0.4 붙어 있는 구간만,
     1 = v0.2–v0.3 부분열 — 서비스는 통합 모델 JSON 의 weak_run.version,
-    `risk_model.weak_run_version`).
+    `risk_model.weak_run_version`). x3_scorer 는 관념 점수 방식(labse·minilm — 모듈 설명 6).
     """
     a = model.split_goods_suffix(clean_name(name_a))
     b = model.split_goods_suffix(clean_name(name_b))
@@ -155,7 +162,11 @@ def compute_pair_axes(
     spell_both = has_spelling(a) and has_spelling(b)
     if x3_enabled:
         meaning_both = x3.has_meaning(a) and x3.has_meaning(b)
-        x3_raw = x3.semantic_similarity(a, b, extra_generic=generic)
+        if x3_scorer == x3.SCORER_LABSE:
+            value = x3_pieces.score(a, b, generic, x3_pieces.pieces_for(b, model))
+            x3_raw = 0.0 if value is None else value
+        else:
+            x3_raw = x3.semantic_similarity(a, b, extra_generic=generic)
     else:
         meaning_both, x3_raw = False, 0.0
     goods_both = has_goods(codes_a) and has_goods(codes_b)

@@ -1,6 +1,6 @@
 # MarkLens API 계약 v1
 
-기준일: 2026-08-14 (이미지 검색 제거 2026-11-21)
+기준일: 2026-08-14 (이미지 검색 제거 2026-11-21 · `/semantic-search` 의 점수·하한 v1.4.8 2026-11-29)
 
 > **이미지 검색 v1(`POST /api/search`·내부 `POST /search`)은 2026-11-21 제거됐습니다.** 이미지 검색은
 > [API 계약 v2](MarkLens_API계약_v2.md)의 `POST /api/search/v2`(`image` 필드)로 일원화했습니다(계약 v2 §5-5).
@@ -274,7 +274,8 @@ BFF는 Turnstile의 action·hostname을 서버에서 확인한 뒤 토큰을 제
 ```
 
 `name`은 공백 제거 후 1..100자(공백만이면 422), `top_k` 미지정 시 5(상한, 6 이상은 422)입니다.
-후보 하한은 `MARKLENS_X3_MIN_SCORE`(기본 0.55, 재보정 점수), 한도는 `MARKLENS_X3_RATELIMIT`
+후보 하한은 `MARKLENS_X3_MIN_SCORE`(재보정 점수 — 비우면 관념 점수 방식의 기본값: v1.4.8 `labse` **0.7552**,
+되돌리기 `MARKLENS_X3_SCORER=minilm` 0.55), 한도는 `MARKLENS_X3_RATELIMIT`
 (기본 30/minute)이며 `/phonetic-search`와 같은 API 키·요청 ID 규칙을 따릅니다.
 `MARKLENS_X3_ENABLED=0`이면 기동 시 임베딩 캐시를 만들지 않고 이 엔드포인트만 503과 이유를
 반환합니다(모델을 못 불러온 경우도 같음). 다른 엔드포인트에는 영향이 없습니다.
@@ -309,9 +310,15 @@ BFF는 Turnstile의 action·hostname을 서버에서 확인한 뒤 토큰을 제
 - `query.has_meaning`은 X3 관념 게이트(정규화 토큰 중 실제 단어가 있는지)이고 `query.text`는
   실제로 임베딩한 텍스트입니다. 입력이 조어·기호뿐이면 `has_meaning=false`, `matches=[]`,
   `note="뜻 없음(조어)"`으로 200을 반환합니다.
-- `score`는 임베딩 코사인을 DB 200쌍 기준선으로 재보정한 0–1 값(X3 `semantic_similarity`와 같음)
-  이며 `matches`는 `score` 내림차순(동점은 출원번호 순), `threshold`(=`params.min_score`) 미만은
-  제외됩니다. `searched_count`는 관념이 있어 비교한 DB 레코드 수, `excluded_no_meaning`은 상표명이
+- `score`는 임베딩 코사인을 DB 200쌍 기준선으로 재보정한 0–1 값이며 `matches`는 `score` 내림차순
+  (동점은 출원번호 순), `threshold`(=`params.min_score`) 미만은 제외됩니다. **v1.4.8(2026-11-29)부터
+  척도가 바뀌었습니다**: 통합 검색(계약 v2)이 후보마다 매기는 관념 값 `axes.x3` 와 같은 점수 — LaBSE
+  (기준선 0.1753) + 약한 낱말을 뺀 뒤 한쪽이라도 사전어가 없으면 이름 전체로 + DB 이름의 조각(이름 전체·
+  약한 낱말을 뺀 낱말 하나하나·붙어 있는 두 낱말)과도 견줘 가장 높은 값(질의 업종이 없어 쌍의 약한
+  낱말은 후보 업종으로, [X3 설계](MarkLens_X3_관념유사도_설계.md) §8). `model` 은
+  `sentence-transformers/LaBSE`, `query.text` 는 질의 이름 전체의 글자, `searched_count` 는 상표한글명을
+  엔진처럼 다듬은 이름(상품 접미어 분리 뒤)에 뜻이 있는 레코드 수입니다. 되돌리기 설정이면 위 예시처럼
+  MiniLM 의 이름 전체 점수(X3 `semantic_similarity`와 같음)입니다. `searched_count`는 관념이 있어 비교한 DB 레코드 수, `excluded_no_meaning`은 상표명이
   없거나 관념이 없어 제외한 수입니다.
 - `이미지URL`은 현재 인덱스에 있는 이미지만 연결하며 `/phonetic-search`와 같은 규칙입니다.
 - 임베딩 캐시는 서버 기동 시 한 배치로 만들고(2026-09-30 실측: 1,100건 세대에서 515건, 6.4초,

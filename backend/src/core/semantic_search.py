@@ -14,6 +14,17 @@
   내림차순 → top_k(상한 5). 정규화 텍스트가 같은 레코드는 semantic_similarity 와 같이 1.0.
   X3 가 공개하는 함수만 쓴다(has_meaning·embedding_text·embed_text·embed_texts·current_baseline·
   embedder_name). 엔진이 재게시되면(load_token 변경) 다음 요청에서 캐시를 다시 만든다.
+
+관념 점수 방식(2026-11-29, 통합 모델 v1.4.8 — 설정 MARKLENS_X3_SCORER)
+- labse(기본): 점수는 통합 검색이 후보마다 매기는 관념 값(pair_axes.compute_pair_axes(...,
+  x3_scorer="labse") = src.axes.x3_pieces)과 같은 식이다 — 이름은 엔진 후보와 같이 다듬고(clean_name
+  → 상품 접미어 분리), 쌍의 약한 낱말은 질의 업종 ∪ 후보 업종으로 정하고(목록 /semantic-search 는
+  질의 업종이 없어 후보 업종만), 약한 낱말을 뺀 뒤 한쪽이라도 사전어가 없으면 양쪽 이름 전체로,
+  후보 이름의 조각(이름 전체·약한 낱말을 뺀 낱말 하나하나·붙어 있는 두 낱말)까지 견줘 가장 높은 값.
+  기동 때 DB 이름의 조각·전체·자기 업종으로 약한 낱말을 뺀 글자를 LaBSE 로 미리 임베딩해 고정해
+  두고(x3.pin_vectors), 요청마다 DB 이름 전부를 그 식으로 매겨 min_score 이상을 고른다. 하한
+  기본값 0.7552(config.X3_MIN_SCORE).
+- minilm(되돌리기): 위의 v1.4.7 흐름 그대로(이름 전체의 글자, MiniLM, 기준선 0.3313, 하한 0.55).
 """
 
 import logging
@@ -30,8 +41,13 @@ from . import config, engine, paths
 if str(paths.ML_ROOT) not in sys.path:
     sys.path.insert(0, str(paths.ML_ROOT))
 
+from src.axes import x3_pieces  # noqa: E402
 from src.axes import x3_semantic as x3  # noqa: E402
-from src.axes.pair_axes import clean_input_name  # noqa: E402
+from src.axes.distinctiveness import (  # noqa: E402
+    DEFAULT_WEAK_RUN_VERSION,
+    load_distinctiveness,
+)
+from src.axes.pair_axes import clean_input_name, clean_name  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -54,7 +70,12 @@ class SemanticEntry:
     image_key: str | None
     applicant: str | None
     nice_classes: tuple[int, ...]
-    text: str  # x3.embedding_text(name) — 행렬 행과 같은 순서
+    text: str  # minilm: x3.embedding_text(name) — 행렬 행과 같은 순서 / labse: 이름 전체의 글자
+    # labse 만 — 엔진 후보와 같이 다듬은 이름(clean_name → 상품 접미어 분리), 유사군(엔진의
+    # valid_goods), 조각(x3_pieces.pieces_for)
+    split: str = ""
+    goods: frozenset[str] = frozenset()
+    pieces: x3_pieces.NamePieces | None = None
 
 
 @dataclass
@@ -68,6 +89,8 @@ class SemanticState:
     error: str = ""  # 준비 실패·비활성 이유 — 503 detail 과 로그에 쓴다
     model: str = ""
     load_ms: float = 0.0
+    scorer: str = ""  # 캐시를 만든 관념 점수 방식(labse·minilm)
+    pinned: int = 0  # labse: 미리 임베딩해 고정해 둔 글자 수
 
 
 @dataclass(frozen=True)
@@ -124,6 +147,54 @@ def reset() -> None:
     state.error = ""
     state.model = ""
     state.load_ms = 0.0
+    state.scorer = ""
+    state.pinned = 0
+
+
+def _distinct():
+    """식별력 모델 — 엔진(multi_search)과 같은 함수·인자(프로세스 캐시라 같은 객체)."""
+    return load_distinctiveness(with_goods=True)
+
+
+def _labse_entries(records: list[dict]) -> tuple[list[SemanticEntry], int, list[str]]:
+    """labse 캐시 — (항목, 뜻 없어 뺀 수, 미리 임베딩할 글자). 이름은 엔진 후보의 이름과 같이
+    다듬고(상표한글명 → clean_name → 상품 접미어 분리) 그 이름에 뜻이 있는 레코드만 담는다."""
+    from .multi_search import valid_goods  # 엔진과 같은 유사군 정리(순환 import 를 피해 여기서)
+
+    distinct = _distinct()
+    entries: list[SemanticEntry] = []
+    excluded = 0
+    texts: list[str] = []
+    for record in records:
+        application_number = str(record.get("출원번호") or "").strip()
+        if not application_number:
+            continue
+        name = str(record.get("상표한글명") or "").strip()
+        split = distinct.split_goods_suffix(clean_name(name)) if name else ""
+        if not split or not x3.has_meaning(split):
+            excluded += 1
+            continue
+        goods = valid_goods(record.get("유사군"))[0]
+        pieces = x3_pieces.pieces_for(split, distinct)
+        # 미리 임베딩할 글자 — 조각·이름 전체와, 이름만 넣은 질의와 견줄 때 흔한 쌍의 글자(자기
+        # 업종으로 약한 낱말을 뺀 것). 다른 글자는 요청에서 처음 볼 때 계산된다(값은 같다).
+        own = (distinct.weak_tokens(split, goods or None)
+               if distinct.has_distinctive_part(split, goods or None) else frozenset())
+        texts += [pieces.full_text, *pieces.texts, x3_pieces.reduced_text(split, own)]
+        entries.append(
+            SemanticEntry(
+                application_number=application_number,
+                name=name,
+                image_key=str(record.get("이미지파일") or "").strip() or None,
+                applicant=str(record.get("출원인") or "").strip() or None,
+                nice_classes=_nice_classes(record.get("류")),
+                text=pieces.full_text,
+                split=split,
+                goods=goods,
+                pieces=pieces,
+            )
+        )
+    return entries, excluded, texts
 
 
 def load_all() -> SemanticState:
@@ -139,6 +210,8 @@ def load_all() -> SemanticState:
         return state
     if not engine.state.ready:
         raise RuntimeError("엔진이 준비되기 전에는 관념 캐시를 만들 수 없습니다.")
+    if config.X3_SCORER == x3.SCORER_LABSE:
+        return _load_labse()
     started = time.perf_counter()
     entries: list[SemanticEntry] = []
     excluded = 0
@@ -179,6 +252,8 @@ def load_all() -> SemanticState:
     state.error = ""
     state.model = model
     state.load_ms = (time.perf_counter() - started) * 1000
+    state.scorer = x3.SCORER_MINILM
+    state.pinned = 0
     logger.info(
         "X3 관념 캐시 준비: %d건 (관념 없음 %d건 제외, 모델 %s, mode=%s, %.0fms)",
         len(entries),
@@ -190,12 +265,57 @@ def load_all() -> SemanticState:
     return state
 
 
+def _load_labse() -> SemanticState:
+    """labse 방식의 캐시 — DB 이름의 조각까지 LaBSE 로 미리 임베딩해 고정한다."""
+    started = time.perf_counter()
+    try:
+        entries, excluded, texts = _labse_entries(_source_records())
+        entries.sort(key=lambda entry: entry.application_number)  # 결정적 순서(동점 정렬용)
+        x3.unpin_vectors(x3_pieces.MODEL)  # DB 가 바뀌었으면 옛 글자를 버리고 다시
+        pinned = x3.pin_vectors(texts, x3_pieces.MODEL)
+        model = x3.embedder_for(x3_pieces.MODEL).name
+    except Exception:
+        reset()
+        state.enabled = True
+        state.error = "뜻 임베딩 모델을 불러오지 못했습니다(서버 로그 참조)."
+        logger.exception("X3 관념 캐시 실패 — /semantic-search 는 503")
+        return state
+    state.entries = entries
+    state.matrix = None
+    state.excluded_no_meaning = excluded
+    state.load_token = engine.state.load_token
+    state.ready = True
+    state.enabled = True
+    state.error = ""
+    state.model = model
+    state.load_ms = (time.perf_counter() - started) * 1000
+    state.scorer = x3.SCORER_LABSE
+    state.pinned = pinned
+    logger.info(
+        "X3 관념 캐시 준비: %d건 (관념 없음 %d건 제외, 모델 %s · 이름 조각 비교 — 글자 %d개, "
+        "mode=%s, %.0fms)",
+        len(entries),
+        excluded,
+        model,
+        pinned,
+        engine.state.storage_mode,
+        state.load_ms,
+    )
+    return state
+
+
+def _fresh() -> bool:
+    """캐시가 지금 게시·지금 관념 점수 방식의 것인가."""
+    return (state.ready and state.load_token == engine.state.load_token
+            and state.scorer == config.X3_SCORER)
+
+
 def _ensure_fresh() -> None:
     """엔진이 재게시됐거나 아직 캐시가 없으면 (락 안에서 1회) 다시 만든다."""
-    if state.ready and state.load_token == engine.state.load_token:
+    if _fresh():
         return
     with _load_lock:
-        if state.ready and state.load_token == engine.state.load_token:
+        if _fresh():
             return
         load_all()
         if not state.ready:
@@ -212,16 +332,36 @@ def _scores(query_vector: np.ndarray) -> np.ndarray:
     return np.clip((cosine - baseline) / (1.0 - baseline), 0.0, 1.0)
 
 
-def search(name: str, top_k: int, min_score: float) -> SemanticSearchResult:
+def labse_scores(query: str, entries: list[SemanticEntry], goods: frozenset[str] | None, *,
+                 weak_run_version: int = DEFAULT_WEAK_RUN_VERSION) -> list[float | None]:
+    """labse — 질의 하나와 항목마다의 관념 점수(통합 검색의 후보 관념 값과 같은 식). 질의는 엔진과
+    같이 다듬고(clean_name → 상품 접미어 분리), 쌍의 약한 낱말은 질의 업종 ∪ 항목 업종으로. 판정이
+    꺼진 항목은 None."""
+    distinct = _distinct()
+    query_split = distinct.split_goods_suffix(clean_name(query))
+    query_goods = frozenset(goods or ())
+    items = [(entry.split,
+              distinct.pair_generic(query_split, entry.split, (query_goods | entry.goods) or None,
+                                    weak_run_version=weak_run_version),
+              entry.pieces)
+             for entry in entries]
+    return x3_pieces.score_many(query_split, items)
+
+
+def search(name: str, top_k: int, min_score: float, *, goods: frozenset[str] | None = None,
+           weak_run_version: int = DEFAULT_WEAK_RUN_VERSION) -> SemanticSearchResult:
     """입력 상표명과 캐시된 상표명의 X3 유사도 상위 top_k. 입력 정규화·게이트는 X3 에 맡긴다(보이지
     않는 서식 문자 제거·NFC 는 통합 검색·상표명 확인과 같은 clean_input_name — 견고성 점검
-    R-P1-6)."""
+    R-P1-6). goods·weak_run_version 은 labse 방식에서만 쓴다(질의 업종 — 통합 검색의 관념 후보
+    풀, 식별력 결합 규칙 버전 — 통합 모델 JSON 의 weak_run)."""
     query = clean_input_name(name)
     if not query:
         raise ValueError("상표 이름이 비어 있어요.")
     if not state.enabled:
         raise RuntimeError(state.error or DISABLED_REASON)
     _ensure_fresh()
+    if state.scorer == x3.SCORER_LABSE:
+        return _search_labse(query, top_k, min_score, goods, weak_run_version)
     started = time.perf_counter()
     has_meaning = x3.has_meaning(query)
     query_text = x3.embedding_text(query) if has_meaning else ""
@@ -233,6 +373,36 @@ def search(name: str, top_k: int, min_score: float) -> SemanticSearchResult:
             value = 1.0 if entry.text == query_text else float(score)
             if value >= min_score:
                 scored.append((value, entry))
+        scored.sort(key=lambda item: (-item[0], item[1].application_number))
+        matches = [
+            SemanticMatch(rank=rank, score=score, entry=entry)
+            for rank, (score, entry) in enumerate(scored[: min(top_k, TOP_K_MAX)], 1)
+        ]
+    return SemanticSearchResult(
+        query=query,
+        query_text=query_text,
+        has_meaning=has_meaning,
+        matches=matches,
+        searched_count=len(state.entries),
+        excluded_no_meaning=state.excluded_no_meaning,
+        top_k=min(top_k, TOP_K_MAX),
+        min_score=min_score,
+        model=state.model,
+        elapsed_ms=(time.perf_counter() - started) * 1000,
+    )
+
+
+def _search_labse(query: str, top_k: int, min_score: float, goods: frozenset[str] | None,
+                  weak_run_version: int) -> SemanticSearchResult:
+    started = time.perf_counter()
+    query_split = _distinct().split_goods_suffix(clean_name(query))
+    has_meaning = x3.has_meaning(query_split)
+    query_text = x3_pieces.full_text(query_split) if has_meaning else ""
+    matches: list[SemanticMatch] = []
+    if has_meaning and state.entries:
+        scores = labse_scores(query, state.entries, goods, weak_run_version=weak_run_version)
+        scored = [(float(score), entry) for entry, score in zip(state.entries, scores)
+                  if score is not None and score >= min_score]
         scored.sort(key=lambda item: (-item[0], item[1].application_number))
         matches = [
             SemanticMatch(rank=rank, score=score, entry=entry)

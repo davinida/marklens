@@ -91,8 +91,9 @@ def test_exact_name_ranks_first_with_contract_fields(client, meaningful_db):
     assert body["query"] == {"name": "왕", "has_meaning": True, "text": "왕"}
     assert body["searched_count"] == 6
     assert body["excluded_no_meaning"] == 3
-    assert body["params"] == {"top_k": 5, "min_score": 0.55}
-    assert body["threshold"] == 0.55
+    # 관념 점수 v1.4.8(labse) 의 하한 기본값 0.7552(MARKLENS_X3_MIN_SCORE 를 비울 때)
+    assert body["params"] == {"top_k": 5, "min_score": 0.7552}
+    assert body["threshold"] == 0.7552
     assert set(body["dataset_info"]) >= {"총_상표수", "출원일자_범위", "데이터_기준", "생성일자"}
 
     matches = body["matches"]
@@ -127,7 +128,7 @@ def test_top_k_bounds_cap_at_five(client, meaningful_db, monkeypatch):
 def test_min_score_filter_drops_unrelated_names(client, meaningful_db, monkeypatch):
     strict = client.post("/semantic-search", json={"name": "사과"}).json()
     assert strict["query"]["has_meaning"] is True
-    # 가짜 임베더(문자 3-gram 해시)는 다른 이름과 공유 n-gram 이 없어 사과 자신만 하한 0.55 이상
+    # 가짜 임베더(문자 3-gram 해시)는 다른 이름과 공유 n-gram 이 없어 사과 자신만 하한 0.7552 이상
     assert [m["상표한글명"] for m in strict["matches"]] == ["사과"]
 
     monkeypatch.setattr(config, "X3_MIN_SCORE", 0.0)
