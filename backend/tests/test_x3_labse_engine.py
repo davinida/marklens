@@ -1,0 +1,159 @@
+"""관념 점수 v1.4.8(설정 MARKLENS_X3_SCORER — 기본 labse, 되돌리기 minilm)의 엔진 연결 — FAKE_ML.
+
+- 설정: 방식에 따라 관념 하한 기본값(0.7552·0.55)과 계수 JSON(v1.4.8·v1.4.7)이 정해진다.
+- 관념 후보 풀·뜻 유사 목록의 점수 = 후보의 관념 값(compute_pair_axes(..., x3_scorer="labse")) —
+  쌍의 약한 낱말은 질의 업종 ∪ 후보 업종.
+- 후보 순서 원칙: 카드 등급이 높은 후보가 낮은 후보보다 아래에 오지 않고, 같은 카드 등급 안에서는
+  예전 순서. 되돌리기 설정이면 예전 순서 그대로.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from backend.src.core import config, engine, semantic_search
+from backend.src.core import multi_search as ms
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+@pytest.fixture(scope="module")
+def ready(fake_ml_mode):
+    if not fake_ml_mode:
+        pytest.skip("FAKE_ML 픽스처(더미 9건) 전용 테스트")
+    from fastapi.testclient import TestClient
+
+    from backend.src.main import app
+
+    with TestClient(app):
+        yield
+
+
+def _settings(**env: str) -> list[str]:
+    """새 프로세스에서 설정을 읽어 [방식, 하한, 계수 JSON 경로의 파일 이름]."""
+    code = ("from backend.src.core import config; from src.model import risk_model as rm; "
+            "print(config.X3_SCORER, config.X3_MIN_SCORE, "
+            "rm.resolve_model_path(x3_scorer=config.X3_SCORER).name)")
+    clean = {key: value for key, value in os.environ.items()
+             if key not in ("MARKLENS_X3_SCORER", "MARKLENS_X3_MIN_SCORE", "MARKLENS_RISK_MODEL")}
+    result = subprocess.run(
+        [sys.executable, "-c", f"import sys; sys.path.insert(0, 'ml'); {code}"],
+        cwd=REPO_ROOT, env={**clean, **env}, capture_output=True, text=True, check=True)
+    return result.stdout.split()
+
+
+def test_settings_follow_the_scorer():
+    assert _settings() == ["labse", "0.7552", "risk_model_v1.4.8.json"]
+    assert _settings(MARKLENS_X3_SCORER="minilm") == ["minilm", "0.55", "risk_model_v1.4.7.json"]
+    assert _settings(MARKLENS_X3_SCORER="MiniLM", MARKLENS_X3_MIN_SCORE="0.6") == [
+        "minilm", "0.6", "risk_model_v1.4.7.json"]
+    assert _settings(MARKLENS_X3_MIN_SCORE="") == ["labse", "0.7552", "risk_model_v1.4.8.json"]
+    assert _settings(MARKLENS_RISK_MODEL=str(REPO_ROOT / "shared/model/risk_model_v1.4.6.json"),
+                     MARKLENS_X3_SCORER="minilm")[2] == "risk_model_v1.4.6.json"
+
+
+def test_bad_scorer_stops_startup():
+    clean = {key: value for key, value in os.environ.items() if key != "MARKLENS_X3_SCORER"}
+    result = subprocess.run(
+        [sys.executable, "-c", "from backend.src.core import config"], cwd=REPO_ROOT,
+        env={**clean, "MARKLENS_X3_SCORER": "bert"}, capture_output=True, text=True)
+    assert result.returncode != 0 and "MARKLENS_X3_SCORER" in result.stderr
+
+
+def test_pool_score_equals_the_candidate_meaning_value(ready):
+    """관념 후보 풀·뜻 유사 목록(labse_scores)과 후보의 관념 값(compute_pair_axes)이 같은 점수."""
+    from src.axes import x3_pieces
+    from src.axes.distinctiveness import load_distinctiveness
+    from src.axes.pair_axes import clean_name, compute_pair_axes
+
+    distinct = load_distinctiveness(with_goods=True)
+    names = [("푸른 바다 횟집", {"S0101"}), ("바다", set()), ("커피 엘쏘", {"S0101"}),
+             ("하늘 정원", {"G0301"}), ("엘쏘", set())]
+    entries = []
+    for index, (raw, goods) in enumerate(names):
+        split = distinct.split_goods_suffix(clean_name(raw))
+        entries.append(semantic_search.SemanticEntry(
+            application_number=f"40{index:011d}", name=raw, image_key=None, applicant=None,
+            nice_classes=(), text=x3_pieces.full_text(split), split=split,
+            goods=frozenset(goods), pieces=x3_pieces.pieces_for(split, distinct)))
+    for query, goods in (("푸른 바다", None), ("커피 봄", frozenset({"G0301"})), ("하늘", None)):
+        scores = semantic_search.labse_scores(query, entries, goods)
+        for entry, score in zip(entries, scores):
+            axes = compute_pair_axes(query, entry.name, model=distinct, goods_a=goods,
+                                     goods_b=entry.goods, x3_scorer="labse")
+            assert (score is not None) == axes.has_meaning_both
+            if score is not None:
+                assert score == axes.x3_raw
+
+
+def _candidate(appno: str, grade: str, rank: tuple[int, float], x2_img=None, rules=()):
+    return SimpleNamespace(id=appno, grade=grade, rank=rank, axes={"x2_img": x2_img},
+                           rule_triggers=tuple(rules))
+
+
+def test_card_order_puts_higher_card_grades_first_and_keeps_order_within_a_grade():
+    raised = _candidate("4", "검토 권장", (1, 0.2), rules=("standalone_x3",))  # p 는 주의
+    raised_x1 = _candidate("5", "검토 권장", (1, 0.1), rules=("standalone_x1",))
+    review = _candidate("2", "검토 권장", (2, 0.1))
+    caution = _candidate("1", "주의", (1, 0.9), x2_img=0.8)
+    caution_low = _candidate("3", "주의", (1, 0.9), x2_img=0.2)
+    pool = [caution_low, raised, caution, raised_x1, review]
+
+    def order(mode):
+        return [c.id for c in sorted(pool, key=lambda c: ms._candidate_sort_key(c, order=mode))]
+
+    assert order(None) == ["2", "1", "3", "4", "5"]  # v1.4.7 — p 로 정한 등급 자리
+    assert order(ms.CARD_ORDER_ALL) == ["2", "4", "5", "1", "3"]  # 카드 등급 → 예전 순서
+    assert order(ms.CARD_ORDER_X3) == ["2", "4", "1", "3", "5"]  # 관념 단독 규칙으로 오른 것만
+    for mode in (None, ms.CARD_ORDER_ALL, ms.CARD_ORDER_X3):  # 같은 카드 등급 안 = 예전 순서
+        same = [c for c in sorted(pool, key=lambda c: ms._candidate_sort_key(c, order=mode))
+                if c.grade == "주의"]
+        assert [c.id for c in same] == ["1", "3"]
+
+
+def test_engine_orders_by_card_grade_and_rollback_keeps_the_old_order(ready, monkeypatch):
+    def grades(**inputs):
+        return [c for c in ms.search_pool(**inputs).candidates]
+
+    for inputs in ({"name": "더미상표1"}, {"name": "더미상표3 커피", "goods_codes": ["S0101"]}):
+        assert ms.card_order() == ms.CARD_ORDER_ALL
+        found = grades(**inputs)
+        indices = [ms.rm.GRADES.index(c.grade) for c in found]
+        assert indices == sorted(indices, reverse=True)
+        monkeypatch.setattr(config, "X3_SCORER", "minilm")
+        assert ms.card_order() is None
+        old = grades(**inputs)
+        assert [c.id for c in old] == [c.id for c in sorted(old, key=ms._candidate_sort_key)]
+        monkeypatch.setattr(config, "X3_SCORER", "labse")
+
+
+def test_semantic_cache_follows_the_scorer(ready, monkeypatch):
+    """방식이 바뀌면 다음 요청에서 캐시를 다시 만든다 — minilm 은 v1.4.7 의 행렬 캐시 그대로."""
+    records = {
+        "a.png": {"출원번호": "4020210000001", "상표한글명": "바다", "이미지파일": "a.png",
+                  "출원인": "갑", "류": [35], "유사군": ["S0101"]},
+        "b.png": {"출원번호": "4020210000002", "상표한글명": "푸른하늘", "이미지파일": "b.png",
+                  "출원인": "을", "류": [35]},
+        "c.png": {"출원번호": "4020210000003", "상표한글명": "엘쏘", "이미지파일": "c.png",
+                  "출원인": "병", "류": [35]},
+    }
+    monkeypatch.setattr(engine.state, "storage_mode", "file")
+    monkeypatch.setattr(engine.state, "trademark_lookup", records)
+    monkeypatch.setattr(engine.state, "load_token", "x3-labse-test")
+    result = semantic_search.search("바다", 5, 0.0)
+    assert semantic_search.state.scorer == "labse" and semantic_search.state.matrix is None
+    assert [m.entry.name for m in result.matches][0] == "바다" and result.matches[0].score == 1.0
+    assert semantic_search.state.entries[0].goods == frozenset({"S0101"})
+    assert semantic_search.state.entries[1].split == "푸른하늘"
+    assert semantic_search.state.excluded_no_meaning == 1  # 엘쏘(조어)
+    monkeypatch.setattr(config, "X3_SCORER", "minilm")
+    old = semantic_search.search("바다", 5, 0.0)
+    assert semantic_search.state.scorer == "minilm" and semantic_search.state.matrix is not None
+    assert old.matches[0].entry.name == "바다" and old.matches[0].score == 1.0
+    monkeypatch.setattr(config, "X3_SCORER", "labse")

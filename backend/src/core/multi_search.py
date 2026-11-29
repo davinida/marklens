@@ -76,6 +76,7 @@ cross_goods_more(수와 최대 5개 — 업종 없이 본 등급이 높은 것�
 
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import re
@@ -509,7 +510,14 @@ def load_all() -> MultiState:
         errors.append(f"식별력 모델: {type(exc).__name__}")
         logger.exception("식별력 모델 적재 실패 — multi_search 는 ModelNotReadyError")
     try:
-        model = rm.load_model()
+        # 계수 JSON — MARKLENS_RISK_MODEL 이 없으면 관념 점수 방식의 모델(labse v1.4.8,
+        # minilm v1.4.7)
+        model = rm.load_model(rm.resolve_model_path(x3_scorer=config.X3_SCORER))
+        if rm.x3_scorer_of(model) != config.X3_SCORER:
+            logger.warning(
+                "계수 JSON %s 의 관념 단독 규칙 기준값은 %s 방식의 척도인데 관념 점수 방식은 %s — "
+                "MARKLENS_RISK_MODEL·MARKLENS_X3_SCORER 를 확인하세요",
+                model.get("version"), rm.x3_scorer_of(model), config.X3_SCORER)
         precision = (model.get("meta") or {}).get("grade_precision")
         if not isinstance(precision, (int, float)):
             raise ModelNotReadyError(
@@ -785,15 +793,38 @@ def rank_position(prob: float, model: dict, pattern: str) -> tuple[int, float]:
     return index, ((value - low) / (high - low) if high > low else 0.0)
 
 
-def _candidate_sort_key(candidate: "CandidateResult") -> tuple:
+# 후보 순서 원칙(2026-11-29, v1.4.8 — 설계 §7-16): 카드 등급(단독·도형 규칙으로 오른 등급까지 —
+# CandidateResult.grade)이 높은 후보가 낮은 후보보다 아래에 오지 않게, 같은 카드 등급 안에서는 예전
+# 순서(_candidate_sort_key 의 order None) 그대로. CARD_ORDER_ALL = 등급을 올리는 모든 규칙,
+# CARD_ORDER_X3 = 관념 단독 규칙(standalone_x3)이 켜진 후보만(미리 정한 대비책). 관념 점수 되돌리기
+# (MARKLENS_X3_SCORER=minilm)면 끈다(card_order() None — v1.4.7 순서).
+CARD_ORDER_ALL = "all"
+CARD_ORDER_X3 = "standalone_x3"
+CARD_ORDER = CARD_ORDER_ALL
+
+
+def card_order() -> str | None:
+    """지금 설정의 후보 순서 원칙(labse 면 CARD_ORDER, minilm 이면 None)."""
+    return CARD_ORDER if config.X3_SCORER == x3.SCORER_LABSE else None
+
+
+def _candidate_sort_key(candidate: "CandidateResult", order: str | None = None) -> tuple:
     """정렬 위치(rank_position — p 로 정한 등급 → 등급 안 위치) 내림차순 → x2_img 내림차순 →
     출원번호 오름차순. 한 응답에 이름 있는 판단과 이름 없는 판단(이름 없는 후보·nameless_floor)이
     섞이면 위험도 눈금이 달라 p 로 줄 세우지 않는다. 같은 계수 집합만 있는 응답은 예전 정렬
-    (위험도 내림차순 → x2_img → 출원번호)과 같다 — 단독·도형 규칙으로 표시 등급만 올라간 후보도 p
-    자리에 둔다."""
+    (위험도 내림차순 → x2_img → 출원번호)과 같다 — order None 이면 단독·도형 규칙으로 표시 등급만
+    올라간 후보도 p 자리에 둔다(v1.4.7). order 가 있으면 그 앞에 카드 등급(후보 순서 원칙 — 위
+    CARD_ORDER)을 둔다: CARD_ORDER_ALL 은 모든 후보의 카드 등급, CARD_ORDER_X3 은 관념 단독 규칙이
+    켜진 후보만 카드 등급이고 나머지는 p 로 정한 등급."""
     x2_img = candidate.axes["x2_img"]
     index, band = candidate.rank
-    return (-index, -band, -(x2_img if x2_img is not None else -1.0), candidate.id)
+    key = (-index, -band, -(x2_img if x2_img is not None else -1.0), candidate.id)
+    if order is None:
+        return key
+    if order == CARD_ORDER_ALL or (order == CARD_ORDER_X3
+                                   and "standalone_x3" in candidate.rule_triggers):
+        return (-rm.GRADES.index(candidate.grade), *key)
+    return (-index, *key)
 
 
 # ---- 검색 ---------------------------------------------------------------------------------------
@@ -1033,7 +1064,7 @@ def score_record(record: Record, ctx: QueryContext,
         axes = compute_pair_axes(
             ctx.name, record.title, model=distinct, goods_a=ctx.goods, goods_b=record.goods,
             x3_enabled=ctx.x3_on, spelling_version=rm.spelling_version(model),
-            weak_run_version=rm.weak_run_version(model),
+            weak_run_version=rm.weak_run_version(model), x3_scorer=config.X3_SCORER,
         )
         if timings is not None:
             timings["축"] = timings.get("축", 0.0) + (time.perf_counter() - started) * 1000
@@ -1181,7 +1212,10 @@ def search_pool(
         lap("철자 풀")
         if x3_on:
             try:
-                semantic = semantic_search.search(query_name, POOL_SEMANTIC, config.X3_MIN_SCORE)
+                # labse: 후보의 관념 값과 같은 점수(쌍의 약한 낱말은 질의 업종도 넣어)
+                semantic = semantic_search.search(
+                    query_name, POOL_SEMANTIC, config.X3_MIN_SCORE, goods=goods,
+                    weak_run_version=rm.weak_run_version(model))
             except RuntimeError as exc:  # 캐시·모델 실패 — 관념 축 없이 진행
                 x3_on = False
                 logger.warning("관념 캐시를 쓸 수 없어 X3 없이 진행: %s", type(exc).__name__)
@@ -1215,7 +1249,8 @@ def search_pool(
                          for record in pool.values()]
     lap("모델")  # 채점 전체 — 아래에서 축 시간을 뺀다
     timings["모델"] -= timings.get("축", 0.0)
-    candidates = sorted(scored_candidates, key=_candidate_sort_key)
+    candidates = sorted(scored_candidates,
+                        key=functools.partial(_candidate_sort_key, order=card_order()))
     lap("정렬")
     return PoolResult(
         candidates=tuple(candidates), query_type=query_type, ocr_fallback=ocr_fallback,

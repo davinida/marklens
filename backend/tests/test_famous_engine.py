@@ -42,7 +42,12 @@ def client(fake_ml_mode):
 
 @pytest.fixture
 def v146():
-    return json.loads(rm.V146_MODEL_PATH.read_text(encoding="utf-8"))
+    """v1.4.6 JSON(유명 상표 확인 없음). 관념 단독 규칙 기준값만 서비스 기본 모델의 값으로 맞춘다 —
+    서비스 기본 v1.4.8 은 v1.4.7 에서 그 값만 다르므로(2026-11-29), 견줘서 남는 차이가 유명 상표
+    확인뿐이게."""
+    model = json.loads(rm.V146_MODEL_PATH.read_text(encoding="utf-8"))
+    model["standalone_thresholds"]["x3_d"] = rm.load_model()["standalone_thresholds"]["x3_d"]
+    return model
 
 
 def _image():
@@ -303,7 +308,7 @@ def test_api_passes_the_new_fields_through(client):
     body = response.json()
     assert body["famous"]["matches"][0]["brand"] == "스타벅스"
     assert body["overall"]["famous_floor"] is True and body["overall"]["grade"] == "위험"
-    assert body["meta"]["model_version"] == "risk_model_v1.4.7"
+    assert body["meta"]["model_version"] == "risk_model_v1.4.8"
 
 
 def test_search_log_has_no_query_text(client, caplog):

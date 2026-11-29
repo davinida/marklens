@@ -51,6 +51,8 @@ import hashlib
 import logging
 import math
 import os
+import threading
+from collections import OrderedDict
 from typing import Final, Protocol
 
 import numpy as np
@@ -99,15 +101,31 @@ _JONG_COUNT: Final = 28
 ENV_MODEL: Final = "MARKLENS_X3_MODEL"  # sentence-transformers 모델 이름으로 교체
 ENV_FAKE: Final = "MARKLENS_FAKE_ML"  # 값이 있으면 가짜 임베더(테스트·CI, 모델 다운로드 없음)
 
-# 벤치마크(ml/scripts/x3_benchmark.py, 2026-09-30)로 선정한 기본 모델.
+# 벤치마크(ml/scripts/x3_benchmark.py, 2026-09-30)로 선정한 모델 — v1.4.7 까지 서비스의 관념
+# 모델이고, 지금은 이 라이브러리의 기본값(서비스를 거치지 않는 학습 특징·분석 스크립트)과 서비스의
+# 되돌리기 설정(MARKLENS_X3_SCORER=minilm)이 쓴다.
 DEFAULT_MODEL: Final = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+# 서비스 기본(v1.4.8, 관념 점수 방식 3차 비교 — docs/MarkLens_관념축_점수방식_비교.md §11). 처음
+# 쓸 때 HuggingFace 캐시로 내려받는다(약 1.9GB).
+LABSE_MODEL: Final = "sentence-transformers/LaBSE"
 
-# 모델별 기준선 c₀ — DB 상표명 중 has_meaning True 577건에서 무작위 200쌍(seed 0)의 코사인 평균.
-# 표에 없는 모델은 0.0(원 코사인)으로 계산하고 경고를 남긴다.
+# 서비스의 관념 점수 방식(backend 설정 MARKLENS_X3_SCORER → pair_axes.compute_pair_axes 의
+# x3_scorer).
+#   labse  — v1.4.8: LaBSE + 결함 둘 수정 + DB 이름 조각 비교(x3_pieces), 기준선 0.1753
+#   minilm — v1.4.7 그대로(되돌리기): 쌍의 약한 낱말을 뺀 글자(semantic_similarity) — 모델은
+#            configured_model()(MARKLENS_X3_MODEL, 없으면 MiniLM), 기준선 0.3313
+SCORER_LABSE: Final = "labse"
+SCORER_MINILM: Final = "minilm"
+SCORERS: Final = (SCORER_LABSE, SCORER_MINILM)
+
+# 모델별 기준선 c₀ — DB 상표명 중 has_meaning True 이름에서 무작위 200쌍(seed 0)의 코사인 평균.
+# 표에 없는 모델은 0.0(원 코사인)으로 계산하고 경고를 남긴다. MiniLM·e5 는 2026-09-30(DB 577건),
+# LaBSE 는 2026-11-29 지금 DB 에서 같은 절차로 다시 잰 값(관념 점수 방식 비교 — 9월 값 0.2049 는
+# 그때 DB 의 이름으로 잰 것)으로 고정한다. 서비스는 기동할 때 다시 재지 않는다.
 BASELINES: Final[dict[str, float]] = {
     "intfloat/multilingual-e5-base": 0.7716,
     "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2": 0.3313,
-    "sentence-transformers/LaBSE": 0.2049,
+    LABSE_MODEL: 0.1753,
 }
 
 # 모델이 요구하는 입력 접두어. e5 계열은 대칭 과제(유사도)에 양쪽 모두 "query: " 를 붙인다.
@@ -320,7 +338,9 @@ class FakeEmbedder:
 
 
 def configured_model() -> str:
-    """환경변수 MARKLENS_X3_MODEL 이 있으면 그 모델, 없으면 DEFAULT_MODEL."""
+    """환경변수 MARKLENS_X3_MODEL 이 있으면 그 모델, 없으면 DEFAULT_MODEL. semantic_similarity·
+    embed_text·embed_texts(되돌리기 방식 minilm 과 학습 특징)가 쓰는 모델이다 — v1.4.8 의 조각
+    비교는 모델을 이름으로 지정한다(vectors·baseline_for)."""
     return os.environ.get(ENV_MODEL, "").strip() or DEFAULT_MODEL
 
 
@@ -353,12 +373,26 @@ def _get_embedder() -> Embedder:
 _precomputed: dict[str, np.ndarray] = {}
 
 
+# 모델을 이름으로 지정하는 임베딩(v1.4.8 조각 비교 — x3_pieces). 위의 _embedder·_precomputed 와
+# 따로 둔다: 서비스 기동 때 DB 글자를 미리 계산해 고정해 두고(pin_vectors — 지우지 않음), 요청에서
+# 처음 보는 글자는 크기 제한이 있는 캐시에 둔다. 같은 글자는 한 프로세스에서 한 번만 임베딩된다.
+VECTOR_CACHE_SIZE: Final = 5_000
+_model_embedders: dict[str, Embedder] = {}
+_pinned: dict[tuple[str, str], np.ndarray] = {}
+_recent: OrderedDict[tuple[str, str], np.ndarray] = OrderedDict()
+_vector_lock = threading.Lock()
+
+
 def _reset_embedder() -> None:
     """테스트용: 캐시된 임베더와 임베딩을 비운다(환경변수를 바꾼 뒤 호출)."""
     global _embedder
     _embedder = None
     _precomputed.clear()
     _embed_cached.cache_clear()
+    with _vector_lock:
+        _model_embedders.clear()
+        _pinned.clear()
+        _recent.clear()
 
 
 @functools.lru_cache(maxsize=EMBED_CACHE_SIZE)
@@ -368,6 +402,81 @@ def _embed_cached(text: str) -> np.ndarray:
         vector = _get_embedder().embed_many([text])[0]
         vector.setflags(write=False)
     return vector
+
+
+def embedder_for(model: str) -> Embedder:
+    """그 모델의 임베더(프로세스에 하나, 지연 로드). MARKLENS_FAKE_ML 이면 가짜 임베더."""
+    with _vector_lock:
+        found = _model_embedders.get(model)
+    if found is None:
+        found = load_embedder(model)
+        with _vector_lock:
+            found = _model_embedders.setdefault(model, found)
+    return found
+
+
+def baseline_for(model: str) -> float:
+    """그 모델의 기준선 c₀(BASELINES 고정값 — 기동 때 다시 재지 않는다). 가짜 임베더는 0.0, 표에
+    없는 모델은 0.0(원 코사인)."""
+    if os.environ.get(ENV_FAKE):
+        return FAKE_BASELINE
+    if model not in BASELINES:
+        logger.warning("X3 모델 %s 의 기준선 c₀ 가 없어 원 코사인을 그대로 씁니다", model)
+    return BASELINES.get(model, 0.0)
+
+
+def pin_vectors(texts: list[str], model: str) -> int:
+    """DB 글자를 한 배치로 임베딩해 고정해 둔다(서비스 기동·재게시 때). 새로 계산한 수."""
+    with _vector_lock:
+        missing = [text for text in dict.fromkeys(texts) if (model, text) not in _pinned]
+    if missing:
+        computed = embedder_for(model).embed_many(missing)
+        with _vector_lock:
+            for text, vector_ in zip(missing, computed):
+                vector_.setflags(write=False)
+                _pinned[(model, text)] = vector_
+    return len(missing)
+
+
+def unpin_vectors(model: str) -> None:
+    """그 모델로 고정해 둔 DB 글자를 비운다(DB 가 바뀌어 다시 만들기 전)."""
+    with _vector_lock:
+        for key in [key for key in _pinned if key[0] == model]:
+            del _pinned[key]
+
+
+def vectors(texts: list[str], model: str) -> dict[str, np.ndarray]:
+    """글자 목록 → 그 모델의 단위 벡터. 고정해 둔 것·이미 계산한 것은 그대로, 나머지는 한 배치로
+    계산해 크기 제한이 있는 캐시에 넣는다."""
+    out: dict[str, np.ndarray] = {}
+    missing: list[str] = []
+    with _vector_lock:
+        for text in dict.fromkeys(texts):
+            key = (model, text)
+            found = _pinned.get(key)
+            if found is None:
+                found = _recent.get(key)
+                if found is not None:
+                    _recent.move_to_end(key)
+            if found is None:
+                missing.append(text)
+            else:
+                out[text] = found
+    if missing:
+        computed = embedder_for(model).embed_many(missing)
+        with _vector_lock:
+            for text, vector_ in zip(missing, computed):
+                vector_.setflags(write=False)
+                _recent[(model, text)] = vector_
+                out[text] = vector_
+            while len(_recent) > VECTOR_CACHE_SIZE:
+                _recent.popitem(last=False)
+    return out
+
+
+def vector(text: str, model: str) -> np.ndarray:
+    """글자 하나의 그 모델 단위 벡터(vectors 와 같은 캐시)."""
+    return vectors([text], model)[text]
 
 
 def embed_text(text: str) -> np.ndarray:

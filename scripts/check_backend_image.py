@@ -23,9 +23,16 @@ def check_shared_assets() -> None:
     root = Path(__file__).resolve().parents[1]
     sys.path.insert(0, str(root / "ml"))
     from src import famous_runtime, name_words
-    from src.axes import goods_map
+    from src.axes import goods_map, x3_pieces
+    from src.axes import x3_semantic as x3
     from src.axes.distinctiveness import load_distinctiveness
-    from src.model.risk_model import famous_check_config, load_model, risk_score
+    from src.model.risk_model import (
+        V147_MODEL_PATH,
+        famous_check_config,
+        load_model,
+        resolve_model_path,
+        risk_score,
+    )
     from src.photo_mark import load_direction
 
     for relative in (
@@ -36,7 +43,8 @@ def check_shared_assets() -> None:
         "model/risk_model_v1.4.3.json",  # v1.4.5 의 원본(2026-11-23 서비스 기본 — weak_run 2)
         "model/risk_model_v1.4.5.json",  # v1.4.6 의 원본(2026-11-24 — 이미지+업종 곱하기 항)
         "model/risk_model_v1.4.6.json",  # v1.4.7 의 원본(2026-11-24 — 업종 상한 goods_cap)
-        "model/risk_model_v1.4.7.json",  # 서비스 기본 모델(2026-11-26 — 유명 상표 확인 표시)
+        "model/risk_model_v1.4.7.json",  # 관념 점수 되돌리기(minilm)의 모델 — 유명 상표 확인 표시
+        "model/risk_model_v1.4.8.json",  # 서비스 기본 모델(2026-11-29 — 관념 단독 규칙 0.8665)
         "model/photo_direction_v1.json",  # 사진 질의 판정
         "distinctiveness/token_stats.json",
         "distinctiveness/descriptive_terms.json",
@@ -54,7 +62,14 @@ def check_shared_assets() -> None:
             f"Missing famous-check file: {relative}")
     model = load_model()
     # 명시 값 — 기본 모델을 바꿀 때 이 검사도 의식적으로 같이 고치게 하는 가드
-    assert model["version"] == "risk_model_v1.4.7", model["version"]
+    assert model["version"] == "risk_model_v1.4.8", model["version"]
+    # 관념 점수 v1.4.8(LaBSE + 이름 조각 비교) — 단독 규칙 기준값, 기준선 고정값, 되돌리기 설정의
+    # 모델.
+    # LaBSE 가중치는 이미지에 없다(첫 실행 때 HuggingFace 캐시로 — 약 1.9GB)
+    assert model["standalone_thresholds"]["x3_d"] == 0.8665
+    assert x3.BASELINES[x3_pieces.MODEL] == 0.1753 and x3_pieces.MODEL == x3.LABSE_MODEL
+    assert resolve_model_path(x3_scorer="minilm") == V147_MODEL_PATH
+    assert load_model(V147_MODEL_PATH)["standalone_thresholds"]["x3_d"] == 0.7707
     # 유명 상표 확인 — 계수 JSON 의 표시가 켜져 있고 확정 파일의 해시를 가리킨다
     assert model["famous_check"]["enabled"] is True
     assert model["famous_check"]["confirmed_sha256"] == famous_runtime.file_sha256(

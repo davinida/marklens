@@ -27,7 +27,8 @@ def test_apply_reproduces_the_shipped_model():
     assert built == json.loads(rm.V147_MODEL_PATH.read_text(encoding="utf-8"))
     assert cn.differing_keys(base, built) == ["famous_check", "meta.famous_check", "version"]
     assert built[rm.FAMOUS_CHECK_KEY]["confirmed_sha256"] == fr.file_sha256(fr.CONFIRMED_PATH)
-    assert (cn.BASE_VERSION, cn.NEW_VERSION) == ("risk_model_v1.4.6", rm.MODEL_VERSION)
+    # v1.4.7 을 만드는 단계 — 서비스 기본은 2026-11-29 부터 v1.4.8(관념 단독 규칙만 다름)
+    assert (cn.BASE_VERSION, cn.NEW_VERSION) == ("risk_model_v1.4.6", "risk_model_v1.4.7")
     assert base["version"] == cn.BASE_VERSION  # 원본은 그대로
 
 

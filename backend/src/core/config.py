@@ -64,6 +64,10 @@ MAX_IMAGE_PIXELS: int = MAX_IMAGE_DIM * MAX_IMAGE_DIM
 MIN_TOP_K: int = 1
 MAX_TOP_K: int = 20
 
+# 관념 점수 방식(MARKLENS_X3_SCORER)과 방식별 관념 하한 기본값(MARKLENS_X3_MIN_SCORE 를 비울 때).
+X3_SCORERS: tuple[str, ...] = ("labse", "minilm")
+X3_MIN_SCORE_DEFAULTS: dict[str, float] = {"labse": 0.7552, "minilm": 0.55}
+
 
 # ====================================================================
 # 이미지 정적 파일 서빙  (env 무관 순수 상수 — 현행 유지)
@@ -118,6 +122,7 @@ _FIELD_TO_ENV: dict[str, str] = {
     "x3_enabled": "MARKLENS_X3_ENABLED",
     "x3_rate_limit": "MARKLENS_X3_RATELIMIT",
     "x3_min_score": "MARKLENS_X3_MIN_SCORE",
+    "x3_scorer": "MARKLENS_X3_SCORER",
     "ocr_enabled": "MARKLENS_OCR_ENABLED",
     "ocr_timeout_seconds": "MARKLENS_OCR_TIMEOUT",
     "easyocr_module_path": "EASYOCR_MODULE_PATH",
@@ -190,16 +195,22 @@ class Settings(BaseSettings):
     )
 
     # /semantic-search (X3 관념 유사도, /phonetic-search 와 같은 방식): 기동 시 DB 상표명 중 관념이
-    # 있는 것만 임베딩해 캐시한다(MiniLM, RSS 약 1.2GB). 0 이면 적재를 생략하고 엔드포인트만 503.
+    # 있는 것만 임베딩해 캐시한다(v1.4.8 LaBSE — 이름 조각까지, RSS 약 2.6GB; 되돌리기 MiniLM 은
+    # 약 1.2GB). 0 이면 적재를 생략하고 엔드포인트만 503.
     x3_enabled: bool = Field(default=True, validation_alias="MARKLENS_X3_ENABLED")
     x3_rate_limit: str = Field(
         default="30/minute", validation_alias="MARKLENS_X3_RATELIMIT"
     )
-    # 후보 점수 하한(0.0~1.0, 재보정 점수). 0.55 는 벤치마크(MiniLM) 유사 쌍 최솟값 0.617
-    # (사과/APPLE) 아래·비유사 최댓값 0.318(왕/사과) 위에 두되 서비스 실측의 무관 후보(왕 → 재
-    # 0.696 급)를 걸러
-    # 내려고 0.5 에서 올린 값(2026-09-30). 정답 데이터(다빈-1)로 재조정 예정. 반환 상한은 5건 고정.
-    x3_min_score: float = Field(default=0.55, validation_alias="MARKLENS_X3_MIN_SCORE")
+    # 관념 점수 방식(2026-11-29, 통합 모델 v1.4.8): labse(기본) = LaBSE + 결함 둘 수정 + DB 이름
+    # 조각 비교(ml/src/axes/x3_pieces.py) · minilm = v1.4.7 그대로(MiniLM, 이름 전체, 기준선
+    # 0.3313)로 되돌린다. 통합 모델 계수 JSON(MARKLENS_RISK_MODEL 을 따로 주지 않으면)과 아래 하한의
+    # 기본값도 이 설정을 따른다 — labse 는 v1.4.8(관념 단독 규칙 0.8665), minilm 은 v1.4.7(0.7707).
+    x3_scorer: str = Field(default="labse", validation_alias="MARKLENS_X3_SCORER")
+    # 관념 후보 풀(상위 5)·뜻 유사 목록(/semantic-search)의 점수 하한(0.0~1.0, 재보정 점수). 비우면
+    # 방식의 기본값 — labse 0.7552(관념 점수 방식 3차 비교: 무관한 질의 287개의 5% 문턱 0.75510,
+    # 구간 0.729–0.789), minilm 0.55(2026-09-30 벤치마크 — 유사 쌍 최솟값 0.617 사과/APPLE 아래·
+    # 비유사 최댓값 0.318 위, 무관 후보를 거르려 0.5 에서 올린 값). 반환 상한은 5건 고정.
+    x3_min_score: float | None = Field(default=None, validation_alias="MARKLENS_X3_MIN_SCORE")
 
     # 3입력 통합 검색(API 계약 v2 §2-4, 엔진 E-4)의 표장 유형 판정 OCR(easyocr, 지연 로드). 0 이면
     # OCR 을
@@ -293,10 +304,21 @@ class Settings(BaseSettings):
             raise ValueError(f"{MIN_TOP_K}~{MAX_TOP_K} 범위여야 합니다 (받은 값: {n}).")
         return n
 
+    @field_validator("x3_scorer", mode="before")
+    @classmethod
+    def _check_x3_scorer(cls, v: object) -> str:
+        """labse 또는 minilm(대소문자·앞뒤 공백 무시)."""
+        text = str(v).strip().lower()
+        if text not in X3_SCORERS:
+            raise ValueError(f"{'·'.join(X3_SCORERS)} 중 하나여야 합니다 (받은 값: {v!r}).")
+        return text
+
     @field_validator("phonetic_min_similarity", "x3_min_score", mode="before")
     @classmethod
-    def _check_unit_interval(cls, v: object) -> float:
-        """0.0 ~ 1.0 실수(X1·X3 점수 범위)."""
+    def _check_unit_interval(cls, v: object) -> float | None:
+        """0.0 ~ 1.0 실수(X1·X3 점수 범위). 관념 하한은 비우면 방식의 기본값."""
+        if v is None or (isinstance(v, str) and not v.strip()):
+            return None
         try:
             x = float(str(v).strip())
         except (TypeError, ValueError):
@@ -389,10 +411,12 @@ PHONETIC_TOP_K_DEFAULT: int = settings.phonetic_top_k_default
 PHONETIC_MIN_SIMILARITY: float = settings.phonetic_min_similarity
 
 # X3 관념 유사도 /semantic-search (env: MARKLENS_X3_ENABLED / MARKLENS_X3_RATELIMIT
-#   / MARKLENS_X3_MIN_SCORE)
+#   / MARKLENS_X3_SCORER / MARKLENS_X3_MIN_SCORE)
 X3_ENABLED: bool = settings.x3_enabled
 X3_RATE_LIMIT: str = settings.x3_rate_limit
-X3_MIN_SCORE: float = settings.x3_min_score
+X3_SCORER: str = settings.x3_scorer
+X3_MIN_SCORE: float = (settings.x3_min_score if settings.x3_min_score is not None
+                       else X3_MIN_SCORE_DEFAULTS[X3_SCORER])
 
 # 3입력 통합 검색 유형 판정 OCR (env: MARKLENS_OCR_ENABLED / MARKLENS_OCR_TIMEOUT /
 # EASYOCR_MODULE_PATH)
