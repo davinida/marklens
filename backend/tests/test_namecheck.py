@@ -429,7 +429,7 @@ def test_message_distinguishes_exact_nonregistered_from_registered_contains(monk
     assert response.exact_title_count == 1
     assert response.exact_registered_count == 0
     assert response.registered_count == 1
-    assert "정확히 같은 등록 명칭은 없지만" in response.message
+    assert "정확히 같은 등록 상표 이름은 없지만" in response.message
     assert "정확히 같은 이름은 없지만" not in response.message
 
 

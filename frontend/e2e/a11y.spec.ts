@@ -91,7 +91,24 @@ const NAME_CHECK_RESULT = {
   source: "KIPRIS browser fixture",
   cached: false,
   // 백엔드 namecheck._to_message 가 만드는 문장(그대로 화면에 보인다)
-  message: "동일 명칭의 선행 등록상표 1건이 존재해요.",
+  message: "동일 상표 이름의 선행 등록상표 1건이 존재해요.",
+};
+// 이름 확인이 일부 범위에서 끝난 응답 — 검색이 끝나지 않음(complete false)·후보 상세가 잘림(candidates_truncated).
+// 이름 확인 패널의 확인 범위 안내 문단 둘과 보류 문장·건수(검토 권장 색)가 보인다.
+const NAME_CHECK_PARTIAL_RESULT = {
+  ...NAME_CHECK_RESULT,
+  total_found: 120,
+  scanned_count: 60,
+  registered_count: 2,
+  exact_registered_count: 0,
+  exact_title_count: 0,
+  status_counts: { 등록: 2, 소멸: 58 },
+  candidates: [{ ...NAME_CHECK_RESULT.candidates[0], title: "블루커피하우스", exact_title_match: false }],
+  candidates_returned: 1,
+  candidates_truncated: true,
+  complete: false,
+  // 백엔드 namecheck._to_message 가 일부 범위일 때 만드는 문장
+  message: "일부 결과만 확인되어 동일 상표 이름 등록상표 존재 여부를 확정할 수 없어요.",
 };
 const PHONETIC_RESULT = {
   query: { name: "블루커피", has_pronunciation: true, candidates: ["블루커피"] },
@@ -304,6 +321,26 @@ const STATES: State[] = [
       await page.getByRole("button", { name: "이름 확인" }).click();
       await expect(page.getByRole("heading", { name: "뜻이 비슷한 후보" })).toBeVisible();
       await expect(page.getByText("69%")).toBeVisible();
+    },
+  },
+  {
+    id: "I6a_입력_이름_확인_일부_범위",
+    title: "input: name check finished on part of the range",
+    setup: async (page) => {
+      await page.unroute("**/api/name-check");
+      await page.route("**/api/name-check", (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(NAME_CHECK_PARTIAL_RESULT),
+        }),
+      );
+      await fillName(page, "블루커피");
+      await page.getByRole("button", { name: "이름 확인" }).click();
+      await expect(page.getByText("검색 범위가 일부라 결론을 보류했어요")).toBeVisible();
+      await expect(page.getByText(/아래 세 후보 건수는 확인 범위에서 발견된 최소값이에요/)).toBeVisible();
+      await expect(page.getByText(/후보 상세는 응답 크기 제한으로 1건만 제공됐어요/)).toBeVisible();
+      await expect(page.getByRole("heading", { name: "뜻이 비슷한 후보" })).toBeVisible();
     },
   },
   {

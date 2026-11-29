@@ -208,7 +208,7 @@ const NAME_CHECK_RESULT = {
   checked_at: "2026-08-14T00:00:00Z",
   source: "KIPRIS browser fixture",
   cached: false,
-  message: "동일 명칭의 선행 등록상표 1건이 존재해요.",
+  message: "동일 상표 이름의 선행 등록상표 1건이 존재해요.",
 };
 
 async function expectNoHorizontalOverflow(page: Page) {
@@ -358,7 +358,7 @@ test("name evidence opens and remains visible in the result dashboard", async ({
 
   await page.getByRole("textbox", { name: "상표 이름" }).fill("BBQ");
   await page.getByRole("button", { name: "이름 확인" }).click();
-  await expect(page.getByText("동일 명칭 등록", { exact: true })).toBeVisible();
+  await expect(page.getByText("동일 상표 이름 등록", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: /BBQ/ })).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "발음이 비슷한 등록상표" }),
