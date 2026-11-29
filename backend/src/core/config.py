@@ -67,6 +67,9 @@ MAX_TOP_K: int = 20
 # 관념 점수 방식(MARKLENS_X3_SCORER)과 방식별 관념 하한 기본값(MARKLENS_X3_MIN_SCORE 를 비울 때).
 X3_SCORERS: tuple[str, ...] = ("labse", "minilm")
 X3_MIN_SCORE_DEFAULTS: dict[str, float] = {"labse": 0.7552, "minilm": 0.55}
+# 식별력 판정의 유명 예외 낱말(MARKLENS_FAMOUS_TOKENS) — registry(기본, 등록부 기준 목록 + 겹침
+# 규칙)·legacy(옛 목록, 규칙 없음 — ml/src/axes/distinctiveness.FAMOUS_TOKENS_MODES 와 같은 값)
+FAMOUS_TOKENS_CHOICES: tuple[str, ...] = ("registry", "legacy")
 
 
 # ====================================================================
@@ -123,6 +126,7 @@ _FIELD_TO_ENV: dict[str, str] = {
     "x3_rate_limit": "MARKLENS_X3_RATELIMIT",
     "x3_min_score": "MARKLENS_X3_MIN_SCORE",
     "x3_scorer": "MARKLENS_X3_SCORER",
+    "famous_tokens": "MARKLENS_FAMOUS_TOKENS",
     "ocr_enabled": "MARKLENS_OCR_ENABLED",
     "ocr_timeout_seconds": "MARKLENS_OCR_TIMEOUT",
     "easyocr_module_path": "EASYOCR_MODULE_PATH",
@@ -211,6 +215,13 @@ class Settings(BaseSettings):
     # 구간 0.729–0.789), minilm 0.55(2026-09-30 벤치마크 — 유사 쌍 최솟값 0.617 사과/APPLE 아래·
     # 비유사 최댓값 0.318 위, 무관 후보를 거르려 0.5 에서 올린 값). 반환 상한은 5건 고정.
     x3_min_score: float | None = Field(default=None, validation_alias="MARKLENS_X3_MIN_SCORE")
+    # 식별력 판정의 유명 예외 낱말(2026-11-29, 통합 모델 v1.4.9): registry(기본) = 유명 상표
+    # 등록부의 표기로 만든 shared/distinctiveness/famous_tokens.json + 겹침 규칙(판정 업종에서
+    # 보통명칭·기술적 표장인 유명 낱말은 브랜드 업종과 겹치지 않으면 유명 예외 없음) · legacy =
+    # 그 전의 목록(규칙 없음)으로 되돌린다. 계수 JSON 도 따른다(MARKLENS_RISK_MODEL 을 따로 주지
+    # 않으면) — legacy 는 v1.4.8, MARKLENS_X3_SCORER=minilm 까지 함께면 v1.4.7(minilm 만 켜면
+    # v1.4.7 + 기동 로그 경고).
+    famous_tokens: str = Field(default="registry", validation_alias="MARKLENS_FAMOUS_TOKENS")
 
     # 3입력 통합 검색(API 계약 v2 §2-4, 엔진 E-4)의 표장 유형 판정 OCR(easyocr, 지연 로드). 0 이면
     # OCR 을
@@ -303,6 +314,16 @@ class Settings(BaseSettings):
         if not MIN_TOP_K <= n <= MAX_TOP_K:
             raise ValueError(f"{MIN_TOP_K}~{MAX_TOP_K} 범위여야 합니다 (받은 값: {n}).")
         return n
+
+    @field_validator("famous_tokens", mode="before")
+    @classmethod
+    def _check_famous_tokens(cls, v: object) -> str:
+        """registry 또는 legacy(대소문자·앞뒤 공백 무시, 비우면 registry)."""
+        text = str(v).strip().lower() or "registry"
+        if text not in FAMOUS_TOKENS_CHOICES:
+            raise ValueError(
+                f"{'·'.join(FAMOUS_TOKENS_CHOICES)} 중 하나여야 합니다 (받은 값: {v!r}).")
+        return text
 
     @field_validator("x3_scorer", mode="before")
     @classmethod
@@ -417,6 +438,9 @@ X3_RATE_LIMIT: str = settings.x3_rate_limit
 X3_SCORER: str = settings.x3_scorer
 X3_MIN_SCORE: float = (settings.x3_min_score if settings.x3_min_score is not None
                        else X3_MIN_SCORE_DEFAULTS[X3_SCORER])
+
+# 식별력 판정의 유명 예외 낱말 (env: MARKLENS_FAMOUS_TOKENS)
+FAMOUS_TOKENS: str = settings.famous_tokens
 
 # 3입력 통합 검색 유형 판정 OCR (env: MARKLENS_OCR_ENABLED / MARKLENS_OCR_TIMEOUT /
 # EASYOCR_MODULE_PATH)

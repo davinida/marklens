@@ -48,8 +48,13 @@ v1.4(§7-4) — 이름 없는 입력의 계수 집합: v1.3 은 이름(호칭·�
 시도 — 이름을 쉬운 음성 평균 이상으로 더 관측하면 비감소; 채택되지 않은 형식이고 그 학습 스크립트의
 재현용으로만 남긴다). `nameless_patterns` 가 없는 JSON(≤ v1.3)의 계산은 달라지지 않는다.
 
-서비스 기본 모델(2026-11-29, §7-16): DEFAULT_MODEL_PATH = `shared/model/risk_model_v1.4.8.json`
-(MODEL_VERSION risk_model_v1.4.8) — v1.4.7 에서 관념 단독 규칙 기준값(standalone_thresholds.x3_d
+서비스 기본 모델(2026-11-29, §7-17): DEFAULT_MODEL_PATH = `shared/model/risk_model_v1.4.9.json`
+(MODEL_VERSION risk_model_v1.4.9) — v1.4.8 에서 판 이름과 설명(meta.famous_tokens)만 다르다: 식별력
+판정의 유명 브랜드 예외 낱말이 유명 상표 등록부의 표기로 다시 만든 목록(src.axes.distinctiveness 의
+famous_tokens.json·겹침 규칙)인 판이다. 되돌리기 MARKLENS_FAMOUS_TOKENS=legacy 는 v1.4.8, 관념 점수
+되돌리기 MARKLENS_X3_SCORER=minilm 까지 함께 켜면 v1.4.7(resolve_model_path).
+v1.4.8(`risk_model_v1.4.8.json`, V148_MODEL_PATH — 2026-11-29 §7-16)은 v1.4.7 에서 관념 단독 규칙
+기준값(standalone_thresholds.x3_d
 0.7707 → 0.8665)만 바꾼 것: 관념 점수가 LaBSE + DB 이름 조각 비교(src.axes.x3_pieces — 서비스 설정
 MARKLENS_X3_SCORER=labse)로 바뀌어 그 척도의 기준값이다. 계수(관념 계수 0 포함)·등급 기준·다른 규칙
 그대로. 되돌리기(MARKLENS_X3_SCORER=minilm)는 MARKLENS_RISK_MODEL 을 주지 않으면 v1.4.7 을 쓴다
@@ -108,8 +113,9 @@ __all__ = [
     "block_logit", "GRADES", "TYPE_LEVELS", "AXIS_INPUTS", "FIGURE_FAMILY", "PATTERN_BASE_KEY",
     "DEFAULT_MODEL_PATH", "V13_MODEL_PATH", "V14_MODEL_PATH", "V141_MODEL_PATH",
     "V142_MODEL_PATH", "V143_MODEL_PATH", "V145_MODEL_PATH", "V146_MODEL_PATH", "V147_MODEL_PATH",
-    "V148_MODEL_PATH", "ENV_MODEL_PATH", "ENV_X3_SCORER", "X3_SCORER_MODEL_PATHS",
-    "x3_scorer_of", "FAMOUS_CHECK_KEY", "famous_check_enabled", "famous_check_config",
+    "V148_MODEL_PATH", "V149_MODEL_PATH", "ENV_MODEL_PATH", "ENV_X3_SCORER", "ENV_FAMOUS_TOKENS",
+    "SETTING_MODEL_PATHS", "model_path_for", "famous_tokens_of", "x3_scorer_of",
+    "FAMOUS_CHECK_KEY", "famous_check_enabled", "famous_check_config",
     "NAMELESS_KEY",
     "NAMELESS_PREFIX", "NAME_AXES", "is_nameless_pattern", "nameless_grade_thresholds",
     "SEARCH_THRESHOLDS_METHOD", "OverwriteRefused", "search_calibrated", "check_nameless_overwrite",
@@ -136,20 +142,30 @@ V146_MODEL_PATH = REPO_ROOT / "shared" / "model" / "risk_model_v1.4.6.json"  # v
 V147_MODEL_PATH = REPO_ROOT / "shared" / "model" / "risk_model_v1.4.7.json"
 # 관념 단독 규칙 기준값만 LaBSE 조각 비교의 척도로(§7-16)
 V148_MODEL_PATH = REPO_ROOT / "shared" / "model" / "risk_model_v1.4.8.json"
-DEFAULT_MODEL_PATH = V148_MODEL_PATH  # 서비스 기본 모델(2026-11-29 부터 v1.4.8)
+# 판 이름과 설명만 v1.4.8 과 다름 — 유명 예외 낱말을 등록부 기준으로 만든 판(§7-17)
+V149_MODEL_PATH = REPO_ROOT / "shared" / "model" / "risk_model_v1.4.9.json"
+DEFAULT_MODEL_PATH = V149_MODEL_PATH  # 서비스 기본 모델(2026-11-29 부터 v1.4.9)
 ENV_MODEL_PATH = "MARKLENS_RISK_MODEL"
-# 관념 점수 방식(backend 설정과 같은 환경 변수) — 경로를 따로 주지 않으면 방식의 모델을 쓴다
-ENV_X3_SCORER = "MARKLENS_X3_SCORER"
-X3_SCORER_MODEL_PATHS = {"labse": V148_MODEL_PATH, "minilm": V147_MODEL_PATH}
-MODEL_VERSION = "risk_model_v1.4.8"  # 서비스 기본 모델의 버전
+# 되돌리기 설정(backend 설정과 같은 환경 변수) — 경로를 따로 주지 않으면 설정 조합의 모델을 쓴다
+ENV_X3_SCORER = "MARKLENS_X3_SCORER"  # labse(기본)·minilm
+ENV_FAMOUS_TOKENS = "MARKLENS_FAMOUS_TOKENS"  # registry(기본)·legacy
+# (관념 점수 방식, 유명 예외 낱말) → 계수 JSON. minilm 만 켠 조합(registry)은 v1.4.7 — 엔진이 기동
+# 로그에 경고한다(유명 예외 낱말은 새 목록인데 계수 파일은 그 전 판)
+SETTING_MODEL_PATHS = {("labse", "registry"): V149_MODEL_PATH,
+                       ("labse", "legacy"): V148_MODEL_PATH,
+                       ("minilm", "legacy"): V147_MODEL_PATH,
+                       ("minilm", "registry"): V147_MODEL_PATH}
+MODEL_VERSION = "risk_model_v1.4.9"  # 서비스 기본 모델의 버전
 SUPPORTED_VERSIONS = ("risk_model_v1", "risk_model_v1.1", "risk_model_v1.2", "risk_model_v1.2.1",
                       "risk_model_v1.3", "risk_model_v1.4", "risk_model_v1.4.1",
                       "risk_model_v1.4.2", "risk_model_v1.4.3", "risk_model_v1.4.5",
                       "risk_model_v1.4.6", "risk_model_v1.4.7", "risk_model_v1.4.8",
-                      "risk_model_v1.5")
+                      "risk_model_v1.4.9", "risk_model_v1.5")
 # 관념 단독 규칙 기준값이 LaBSE 조각 비교(labse)의 척도인 계수 JSON — 그 밖은 v1.4.7 까지의
 # MiniLM(minilm) 척도(x3_scorer_of)
-LABSE_SCALE_VERSIONS = ("risk_model_v1.4.8",)
+LABSE_SCALE_VERSIONS = ("risk_model_v1.4.8", "risk_model_v1.4.9")
+# 유명 예외 낱말이 등록부 기준 목록(registry)인 판 — 그 밖은 옛 목록(legacy)
+REGISTRY_TOKEN_VERSIONS = ("risk_model_v1.4.9",)
 AXIS_VERSIONS_KEY = "axis_versions"  # 계수가 학습된 축 정의의 버전(없으면 모두 1)
 LOGO_FLOOR_KEY = "logo_floor"  # 이름 있는 이미지 질의에 이미지만 판단 비교를 켜는 표시(v1.4.2)
 # 서비스가 이름 축을 계산할 때 쓰는 식별력 결합 규칙의 약한 토큰열 버전(없으면 1 — v1.4.3 부터 2).
@@ -935,16 +951,28 @@ def monotone_violations(coefficients: dict, tolerance: float = 1e-9) -> list[str
 
 
 def resolve_model_path(path: str | os.PathLike[str] | None = None, *,
-                       x3_scorer: str | None = None) -> Path:
-    """계수 JSON 경로: 인자 > MARKLENS_RISK_MODEL > 관념 점수 방식의 모델(x3_scorer, 없으면
-    MARKLENS_X3_SCORER — minilm 이면 v1.4.7) > DEFAULT_MODEL_PATH(v1.4.8)."""
+                       x3_scorer: str | None = None, famous_tokens: str | None = None) -> Path:
+    """계수 JSON 경로: 인자 > MARKLENS_RISK_MODEL > 되돌리기 설정 조합의 모델(SETTING_MODEL_PATHS —
+    x3_scorer 없으면 MARKLENS_X3_SCORER, famous_tokens 없으면 MARKLENS_FAMOUS_TOKENS; 기본 labse·
+    registry = v1.4.9, legacy = v1.4.8, minilm 이면 v1.4.7)."""
     if path:
         return Path(path)
     env = os.environ.get(ENV_MODEL_PATH, "").strip()
     if env:
         return Path(env)
-    scorer = (x3_scorer or os.environ.get(ENV_X3_SCORER, "")).strip().lower()
-    return X3_SCORER_MODEL_PATHS.get(scorer, DEFAULT_MODEL_PATH)
+    return model_path_for(x3_scorer, famous_tokens)
+
+
+def model_path_for(x3_scorer: str | None = None, famous_tokens: str | None = None) -> Path:
+    """되돌리기 설정 조합 → 계수 JSON(SETTING_MODEL_PATHS). 비우면 환경 변수, 그것도 없으면 기본."""
+    scorer = (x3_scorer or os.environ.get(ENV_X3_SCORER, "")).strip().lower() or "labse"
+    tokens = (famous_tokens or os.environ.get(ENV_FAMOUS_TOKENS, "")).strip().lower() or "registry"
+    return SETTING_MODEL_PATHS.get((scorer, tokens), DEFAULT_MODEL_PATH)
+
+
+def famous_tokens_of(model: dict) -> str:
+    """그 계수 JSON 이 맞춰진 유명 예외 낱말의 판(registry·legacy) — 엔진이 설정과 맞는지 본다."""
+    return "registry" if model.get("version") in REGISTRY_TOKEN_VERSIONS else "legacy"
 
 
 def x3_scorer_of(model: dict) -> str:
@@ -959,8 +987,8 @@ def _load_cached(path_text: str) -> dict:
 
 
 def load_model(path: str | os.PathLike[str] | None = None) -> dict:
-    """계수 JSON 적재(경로: resolve_model_path — 인자 > MARKLENS_RISK_MODEL > MARKLENS_X3_SCORER 의
-    모델 > DEFAULT_MODEL_PATH = shared/model/risk_model_v1.4.8.json). 프로세스 캐시 — 파일을 바꾸면
+    """계수 JSON 적재(경로: resolve_model_path — 인자 > MARKLENS_RISK_MODEL > 되돌리기 설정 조합의
+    모델 > DEFAULT_MODEL_PATH = shared/model/risk_model_v1.4.9.json). 프로세스 캐시 — 파일을 바꾸면
     서버를 다시 띄운다."""
     return _load_cached(str(resolve_model_path(path)))
 
