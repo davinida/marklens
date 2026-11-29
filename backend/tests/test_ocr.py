@@ -78,7 +78,15 @@ def test_particle_for_fallback_caveat():
     assert multi_search._particle_ro("문자") == "로"
     assert multi_search._particle_ro("결합") == "으로"
     assert multi_search.CAVEAT_OCR_FALLBACK.format(type="도형", ro="으로").startswith(
-        "이미지에서 글자를 읽지 못해 유형을 도형으로 두었어요"
+        "로고에서 글자를 읽지 못해서 유형을 도형으로 봤어요"
+    )
+    # NAME_SUGGESTED 의 '을/를' — 받침에 맞추고, 한글 음절로 끝나지 않으면 '를'
+    assert multi_search._particle_eul("블루핸즈") == "를"
+    assert multi_search._particle_eul("스타벅") == "을"
+    assert multi_search._particle_eul("BLUhands") == "를"
+    assert multi_search._particle_eul("") == "를"
+    assert multi_search.CAVEAT_NAME_SUGGESTED.format(text="스타벅", eul="을").startswith(
+        "로고에서 '스타벅'을 읽었어요 — 상표 이름으로 넣으면"
     )
 
 

@@ -166,7 +166,7 @@ def test_goods_only(client):
     caveats = data["overall"]["caveats"]
     assert ms.CAVEAT_GOODS_ONLY in caveats and ms.CAVEAT_NO_IMAGE in caveats
     assert ms.CAVEAT_NO_NAME in caveats and ms.CAVEAT_NO_GOODS not in caveats
-    assert "9/10건" in next(c for c in caveats if c.startswith("비교 대상 중"))
+    assert "비교한 상표 10건 가운데 업종 정보가 있는 것은 9건이에요" in caveats
     assert data["overall"]["query_type"]["type"] == "문자"
     assert all(c["axes"]["x4"] == 1.0 and c["goods"]["jaccard"] == 1.0 for c in data["candidates"])
     assert all(c["goods"]["codes"] == ["S0101"] for c in data["candidates"])
@@ -193,7 +193,7 @@ def test_name_and_goods(client):
     data = engine.multi_search(name=NAME, goods_codes=GOODS).to_dict()
     caveats = data["overall"]["caveats"]
     assert ms.CAVEAT_NO_IMAGE in caveats and ms.CAVEAT_NO_GOODS not in caveats
-    assert any(c.startswith("비교 대상 중 지정상품 정보가 있는 상표는") for c in caveats)
+    assert any(c.startswith("비교한 상표 ") and "업종 정보가 있는 것은" in c for c in caveats)
     assert ms.CAVEAT_GOODS_ONLY not in caveats
     assert all(c["axes"]["x4"] == 1.0 for c in data["candidates"])
 
@@ -299,8 +299,12 @@ def test_caveat_texts_match_contract_table():
     assert table["GOODS_ONLY"] == ms.CAVEAT_GOODS_ONLY
     assert table["NO_CANDIDATES"] == ms.CAVEAT_NO_CANDIDATES
     assert table["X3_DISABLED"] == ms.CAVEAT_X3_DISABLED
-    suggested = ms.CAVEAT_NAME_SUGGESTED.format(text="BLU")
-    assert table["NAME_SUGGESTED"].replace("{텍스트}", "BLU") == suggested
+    # 조사는 읽은 글자의 받침에 맞춘다 — 표에는 "을(를)"
+    for read, eul in (("BLU", "를"), ("블루커피", "를"), ("김밥", "을")):
+        assert ms._particle_eul(read) == eul
+        suggested = ms.CAVEAT_NAME_SUGGESTED.format(text=read, eul=eul)
+        row = table["NAME_SUGGESTED"].replace("{텍스트}", read).replace("을(를)", eul)
+        assert row == suggested
     coverage = ms.CAVEAT_GOODS_COVERAGE.format(with_goods="{보유}", total="{전체}")
     assert table["GOODS_COVERAGE"] == coverage
     assert table["PHOTO_QUERY"] == ms.CAVEAT_PHOTO_QUERY
@@ -418,7 +422,9 @@ def test_rule_image_only_with_ocr_text_suggests_name(client, monkeypatch):
     assert query_type["source"] == "ocr"
     assert query_type["suggested_name"] == "BLU hands"
     caveats = data["overall"]["caveats"]
-    assert ms.CAVEAT_NAME_SUGGESTED.format(text="BLU hands") in caveats
+    assert ms.CAVEAT_NAME_SUGGESTED.format(text="BLU hands", eul="를") in caveats
+    assert ("로고에서 'BLU hands'를 읽었어요 — 상표 이름으로 넣으면 발음·철자·뜻도 비교해요"
+            in caveats)
     assert ms.CAVEAT_FIGURE_LOW_DATA in caveats and ms.CAVEAT_NO_NAME in caveats
     assert data["meta"]["pool"]["phonetic"] == 0  # 이름 축은 자동 계산하지 않는다(재요청)
     assert all(c["axes"]["x1"] is None for c in data["candidates"])
@@ -431,7 +437,7 @@ def test_rule_image_only_without_text_is_figure(client, monkeypatch):
     data = engine.multi_search(image=_image()).to_dict()
     assert data["overall"]["query_type"]["type"] == "도형"
     assert data["overall"]["query_type"]["suggested_name"] is None
-    assert not any(c.startswith("이미지에서 '") for c in data["overall"]["caveats"])
+    assert not any(c.startswith("로고에서 '") for c in data["overall"]["caveats"])
     disabled = engine.multi_search(image=_image(), type_override="도형", name=NAME).to_dict()
     assert disabled["overall"]["query_type"]["type"] == "도형"  # 사용자 선택은 그대로 도형계
     assert disabled["overall"]["query_type"]["source"] == "user"

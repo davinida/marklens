@@ -275,7 +275,7 @@ export default function GoodsPicker({
       if (!result.added) {
         setNotice(
           result.reason === "limit"
-            ? `지정상품은 최대 ${max}개까지 고를 수 있어요.`
+            ? `업종은 최대 ${max}개까지 고를 수 있어요.`
             : "이미 고른 상품이에요.",
         );
         return;
@@ -291,7 +291,7 @@ export default function GoodsPicker({
       const result = addPresetGoods(value, preset.지정상품, max);
       if (result.added > 0) onChange(result.next);
       if (result.overLimit > 0) {
-        setNotice(`지정상품은 최대 ${max}개까지라 ${result.overLimit}개는 추가하지 못했어요.`);
+        setNotice(`업종은 최대 ${max}개까지라 ${result.overLimit}개는 추가하지 못했어요.`);
       } else if (result.added === 0) {
         setNotice("이미 모두 고른 상품이에요.");
       } else {
@@ -347,7 +347,7 @@ export default function GoodsPicker({
               type="search"
               autoComplete="off"
               role="combobox"
-              aria-label="지정상품 검색"
+              aria-label="업종 검색"
               aria-expanded={dropdownOpen}
               aria-controls={dropdownOpen ? listboxId : undefined}
               aria-activedescendant={activeId}
@@ -638,7 +638,7 @@ export default function GoodsPicker({
 
       {value.length > 0 && (
         <div className="mt-3">
-          <ul aria-label="선택한 지정상품" className="flex flex-wrap gap-1.5">
+          <ul aria-label="선택한 업종" className="flex flex-wrap gap-1.5">
             {value.map((good) => (
               <li
                 key={selectedGoodKey(good)}

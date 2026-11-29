@@ -229,7 +229,7 @@ export default function SearchForm({
         message:
           error instanceof ApiError
             ? error.message
-            : "관념 유사도를 계산하지 못했어요. 다시 시도해 주세요.",
+            : "뜻 유사도를 계산하지 못했어요. 다시 시도해 주세요.",
       });
     } finally {
       // 관념 검색이 쓴 토큰 대신 제출용 토큰을 다시 받는다.
@@ -378,7 +378,7 @@ export default function SearchForm({
             </span>
             <span className="block text-[15px] font-bold">로고 이미지 선택 (선택)</span>
             <span id="upload-help" className="mt-1 block text-[12px] text-sub">
-              이미지 없이 상표명·지정상품만으로도 검색할 수 있어요 · PNG · JPG · WEBP · 10MB 이하
+              로고 없이 상표 이름·업종만으로도 검색할 수 있어요 · PNG · JPG · WEBP · 10MB 이하
             </span>
           </button>
         )}
@@ -449,7 +449,7 @@ export default function SearchForm({
           </button>
         </div>
         <p id="name-help" className="mt-2 text-[11px] leading-relaxed text-sub">
-          이미지 유사도와 별도로 동일·유사 명칭의 검색 범위를 확인해요.
+          로고 유사도와 별도로 동일·유사 명칭의 검색 범위를 확인해요.
         </p>
         {nameFromSuggestion && (
           <p
@@ -457,7 +457,7 @@ export default function SearchForm({
             role="status"
             className="mt-1.5 text-[11px] font-semibold text-review-deep"
           >
-            이미지에서 읽은 글자예요 — 틀린 부분이 있으면 고쳐 주세요.
+            로고에서 읽은 글자예요 — 틀린 부분이 있으면 고쳐 주세요.
           </p>
         )}
         {namePhase.name === "result" && (
@@ -467,7 +467,7 @@ export default function SearchForm({
         )}
         {namePhase.name === "loading" && (
           <p role="status" aria-live="polite" className="sr-only">
-            상표 이름을 확인하고 있습니다.
+            상표 이름을 확인하고 있어요.
           </p>
         )}
         {namePhase.name === "error" && (
@@ -495,14 +495,14 @@ export default function SearchForm({
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 id="goods-title" className="text-[13px] font-semibold text-sub">
-            지정상품
+            업종(지정상품)
           </h2>
           <span className="rounded-full bg-blue-bg px-2.5 py-0.5 text-[11px] font-bold text-blue-dark tnum">
             선택 {selectedGoods.length}개
           </span>
         </div>
         <p id="goods-help" className="mt-1 text-[11px] leading-relaxed text-sub">
-          상표를 쓸 상품·서비스를 고르세요. 여러 개 가능
+          상표를 쓸 업종을 고르세요. 여러 개 가능
         </p>
         <GoodsPicker value={selectedGoods} onChange={setSelectedGoods} describedBy="goods-help" />
       </section>
@@ -544,7 +544,7 @@ export default function SearchForm({
           비슷한 상표 찾아보기
         </button>
         <p className="mt-3 text-center text-[11px] leading-relaxed text-sub">
-          결과는 법적 판단이 아닌 참고 정보이며, 업로드 이미지는 검색 요청에만 사용돼요.
+          결과는 법적 판단이 아닌 참고 정보이며, 올린 로고는 검색 요청에만 사용돼요.
         </p>
       </div>
 

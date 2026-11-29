@@ -301,14 +301,14 @@ BFF는 Turnstile의 action·hostname을 서버에서 확인한 뒤 토큰을 제
   "params": { "top_k": 5, "min_score": 0.55 },
   "threshold": 0.55,
   "axis": "X3",
-  "note": "관념(의미) 유사도만 반영한 참고 정보",
+  "note": "관념(뜻) 유사도만 반영한 참고 정보",
   "model": "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 }
 ```
 
 - `query.has_meaning`은 X3 관념 게이트(정규화 토큰 중 실제 단어가 있는지)이고 `query.text`는
   실제로 임베딩한 텍스트입니다. 입력이 조어·기호뿐이면 `has_meaning=false`, `matches=[]`,
-  `note="관념 없음(조어)"`으로 200을 반환합니다.
+  `note="뜻 없음(조어)"`으로 200을 반환합니다.
 - `score`는 임베딩 코사인을 DB 200쌍 기준선으로 재보정한 0–1 값(X3 `semantic_similarity`와 같음)
   이며 `matches`는 `score` 내림차순(동점은 출원번호 순), `threshold`(=`params.min_score`) 미만은
   제외됩니다. `searched_count`는 관념이 있어 비교한 DB 레코드 수, `excluded_no_meaning`은 상표명이

@@ -37,9 +37,9 @@ describe("PhoneticMatchesSection", () => {
     render(<PhoneticMatchesSection phase={{ name: "result", data: RESULT }} />);
 
     expect(
-      screen.getByRole("heading", { name: "발음(호칭)이 비슷한 등록상표" }),
+      screen.getByRole("heading", { name: "발음이 비슷한 등록상표" }),
     ).toBeVisible();
-    expect(screen.getByText("X1 호칭 유사도 · DB 947건 대상 · 참고 정보")).toBeVisible();
+    expect(screen.getByText("X1 호칭(발음) 유사도 · DB 947건 대상 · 참고 정보")).toBeVisible();
     expect(screen.getByText("스타벅스")).toBeVisible();
     expect(screen.getByText("96.3%")).toBeVisible();
     expect(screen.getByText("70%")).toBeVisible();
@@ -58,7 +58,7 @@ describe("PhoneticMatchesSection", () => {
       />,
     );
 
-    expect(screen.getByText("유사도 50% 이상인 등록상표가 없습니다.")).toBeVisible();
+    expect(screen.getByText("유사도 50% 이상인 등록상표가 없어요.")).toBeVisible();
   });
 
   it("separates loading and error states from the name check", () => {

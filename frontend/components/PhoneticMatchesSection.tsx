@@ -69,7 +69,7 @@ function MatchRow({ match }: { match: PhoneticMatch }) {
         </span>
         <span className="shrink-0 text-right text-blue-dark">
           <span className="block text-[17px] font-extrabold tnum">{score}%</span>
-          <span className="block text-[9.5px] font-semibold">호칭 유사도</span>
+          <span className="block text-[9.5px] font-semibold">호칭(발음) 유사도</span>
         </span>
       </div>
       {/* ResultView 후보 행과 같은 막대 스타일. 시각 임계값과 무관한 점수라 단일 톤을 쓴다. */}
@@ -90,15 +90,15 @@ export default function PhoneticMatchesSection({
   if (phase.name === "idle") return null;
   const data = phase.name === "result" ? phase.data : null;
   const subtitle = data
-    ? `X1 호칭 유사도 · DB ${data.searched_count}건 대상 · 참고 정보`
-    : "X1 호칭 유사도 · 참고 정보";
+    ? `X1 호칭(발음) 유사도 · DB ${data.searched_count}건 대상 · 참고 정보`
+    : "X1 호칭(발음) 유사도 · 참고 정보";
   const minPercent = data ? Math.round(data.params.min_similarity * 100) : null;
 
   return (
     <div data-phonetic-matches>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h3 className="text-[14px] font-extrabold text-ink">발음(호칭)이 비슷한 등록상표</h3>
+          <h3 className="text-[14px] font-extrabold text-ink">발음이 비슷한 등록상표</h3>
           <p className="mt-0.5 text-[11px] text-sub tnum">{subtitle}</p>
         </div>
         {data && data.matches.length > 0 && (
@@ -124,16 +124,16 @@ export default function PhoneticMatchesSection({
         <>
           {live && (
             <p role="status" aria-live="polite" className="sr-only">
-              발음 유사도 계산 완료. 후보 {data.matches.length}건입니다.
+              발음 유사도 계산이 끝났어요. 후보 {data.matches.length}건이에요.
             </p>
           )}
           {!data.query.has_pronunciation ? (
             <p className="mt-3 text-[12px] leading-relaxed text-sub">
-              입력한 이름에서 발음(호칭)을 얻지 못해 비교하지 않았어요.
+              입력한 이름에서 발음을 얻지 못해 비교하지 않았어요.
             </p>
           ) : data.matches.length === 0 ? (
             <p className="mt-3 text-[12px] leading-relaxed text-sub">
-              유사도 {minPercent}% 이상인 등록상표가 없습니다.
+              유사도 {minPercent}% 이상인 등록상표가 없어요.
             </p>
           ) : (
             <ul className="mt-2">
@@ -143,7 +143,7 @@ export default function PhoneticMatchesSection({
             </ul>
           )}
           <p className="mt-3 border-t border-line pt-3 text-[11px] leading-relaxed text-sub">
-            {data.note ?? "호칭(발음) 유사도만 반영한 참고 정보"} · 외관·관념·지정상품은 반영되지
+            {data.note ?? "호칭(발음) 유사도만 반영한 참고 정보"} · 철자·로고·뜻·업종은 반영되지
             않았고, 법적 판단이 아니에요.
           </p>
         </>

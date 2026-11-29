@@ -180,7 +180,7 @@ describe("Home — 입력 화면으로 돌아갈 때의 포커스", () => {
   it.each([
     ["다른 이름으로 다시 확인하기", "rename"],
     ["이름 넣고 다시 확인하기", "add name"],
-    ["상표명으로 넣기", "use suggested"],
+    ["상표 이름으로 넣기", "use suggested"],
   ])("%s → 이름 칸", async (_label, button) => {
     const user = await searchTo("위험");
     await user.click(screen.getByRole("button", { name: button }));

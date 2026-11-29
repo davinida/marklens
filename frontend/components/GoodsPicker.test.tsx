@@ -116,7 +116,7 @@ function Harness({ initial = [], max }: { initial?: SelectedGood[]; max?: number
   );
 }
 
-const input = () => screen.getByRole("combobox", { name: "지정상품 검색" });
+const input = () => screen.getByRole("combobox", { name: "업종 검색" });
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe("GoodsPicker", () => {
@@ -159,7 +159,7 @@ describe("GoodsPicker", () => {
 
     await user.click(screen.getByRole("option", { name: /^커피 제30류/ }));
     expect(screen.getByRole("status")).toHaveTextContent("이미 고른 상품이에요.");
-    expect(within(screen.getByRole("list", { name: "선택한 지정상품" })).getAllByRole("listitem")).toHaveLength(2);
+    expect(within(screen.getByRole("list", { name: "선택한 업종" })).getAllByRole("listitem")).toHaveLength(2);
 
     await user.click(screen.getByRole("button", { name: "커피 제거" }));
     expect(screen.queryByRole("button", { name: "커피 제거" })).not.toBeInTheDocument();
@@ -179,7 +179,7 @@ describe("GoodsPicker", () => {
     const onChange = vi.fn();
     render(<GoodsPicker value={[]} onChange={onChange} />);
 
-    const boxes = screen.getAllByRole("combobox", { name: "지정상품 검색" });
+    const boxes = screen.getAllByRole("combobox", { name: "업종 검색" });
     await user.type(boxes[0], "커피");
     await screen.findAllByRole("option", { name: /커피전문점업/ });
     await user.keyboard("{ArrowDown}{Enter}");
@@ -205,7 +205,7 @@ describe("GoodsPicker", () => {
 
     await user.type(input(), "커피");
     await user.click(await screen.findByRole("option", { name: /^커피 제30류/ }));
-    expect(screen.getByRole("status")).toHaveTextContent("지정상품은 최대 2개까지 고를 수 있어요.");
+    expect(screen.getByRole("status")).toHaveTextContent("업종은 최대 2개까지 고를 수 있어요.");
     expect(screen.queryByRole("button", { name: "커피 제거" })).not.toBeInTheDocument();
   });
 
@@ -307,9 +307,9 @@ describe("GoodsPicker", () => {
 
     await user.click(within(card).getByRole("button", { name: "3개 모두 추가" }));
     expect(screen.getByRole("status")).toHaveTextContent(
-      "지정상품은 최대 2개까지라 1개는 추가하지 못했어요.",
+      "업종은 최대 2개까지라 1개는 추가하지 못했어요.",
     );
-    expect(within(screen.getByRole("list", { name: "선택한 지정상품" })).getAllByRole("listitem")).toHaveLength(2);
+    expect(within(screen.getByRole("list", { name: "선택한 업종" })).getAllByRole("listitem")).toHaveLength(2);
     expect(screen.getByRole("button", { name: "커피전문점업 제거" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "커피 소매업 제거" })).not.toBeInTheDocument();
   });

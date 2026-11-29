@@ -97,19 +97,19 @@ export function gradeDescription(grade: SearchV2Grade, logoOnly: boolean): strin
 }
 
 const AXIS_VALUE_LABEL: Record<"x1" | "x2_text" | "x2_img" | "x3" | "x4", string> = {
-  x1: "호칭",
-  x2_text: "철자",
-  x2_img: "이미지",
-  x3: "관념",
-  x4: "상품",
+  x1: "호칭(발음)",
+  x2_text: "외관(철자)",
+  x2_img: "외관(로고)",
+  x3: "관념(뜻)",
+  x4: "지정상품(업종)",
 };
 const AXIS_VALUE_ORDER = ["x1", "x2_text", "x2_img", "x3", "x4"] as const;
 
 const CONTRIBUTION_LABEL: Record<"X1" | "X2" | "X3" | "X4" | "요부", string> = {
   X1: "호칭(발음)",
-  X2: "외관(철자·이미지)",
+  X2: "외관(철자·로고)",
   X3: "관념(뜻)",
-  X4: "지정상품",
+  X4: "지정상품(업종)",
   요부: "요부(식별력)",
 };
 const CONTRIBUTION_ORDER = ["X1", "X2", "X3", "X4", "요부"] as const;
@@ -166,7 +166,7 @@ export function retypeLabel(type: string): string {
 const FIGURE_CAVEAT_TEXT =
   "로고 파일끼리 비교한 결과예요. 도형 유사는 검증 데이터가 적어 참고용이에요";
 // API 계약 v2 §4-4 — 이름 없는 질의 안내
-const NAMELESS_GUIDANCE = "상표명·업종을 넣으면 더 정확하게 판단해요";
+const NAMELESS_GUIDANCE = "상표 이름·업종을 넣으면 더 정확하게 판단해요";
 
 // 이름 없는 판단 = risk.pattern(또는 overall.pattern)이 "noname:" 으로 시작(계약 v2 §2-2). 요청에
 // 이름을 넣었는지와 상관없이 응답의 계수 집합으로 판별한다 — 이름 있는 질의도 이름 없는 후보와는
@@ -265,7 +265,7 @@ function reasonPhrase(reason: string): string {
   for (const [prefix, phrase] of REASON_PHRASES) {
     if (first.includes(prefix) || reason.includes(prefix)) return phrase;
   }
-  return "식별력이 약한 말";
+  return "누구나 쓰는 말";
 }
 
 // 조사는 lib/josa.ts(은/는·으로/로·을/를 — 한글 음절로 끝나지 않으면 받침 없는 것으로 본다)
@@ -298,12 +298,12 @@ function buildSalientSentences(
     const phrase = reasonPhrase(items[0].reason);
     const j1 = josaEunNeun(removedText);
     if (!subjectTokens.length) {
-      sentences.push(`'${removedText}'${j1} ${phrase}이라 제외했어요`);
+      sentences.push(`'${removedText}'${j1} ${phrase}이라 빼고 비교했어요`);
       continue;
     }
     const subjectText = subjectTokens.join("·");
     const j2 = josaEuroRo(subjectText);
-    sentences.push(`'${removedText}'${j1} ${phrase}이라 제외, '${subjectText}'${j2} 비교`);
+    sentences.push(`'${removedText}'${j1} ${phrase}이라 빼고, '${subjectText}'${j2} 비교했어요`);
   }
 
   if (!sentences.length && !salient.query_tokens.length && hasQueryName) {
@@ -559,7 +559,7 @@ function CandidateCard({
               />
               {nameless && (
                 <p className="mt-1.5 text-[10.5px] text-sub" data-testid="nameless-judgment">
-                  이름 없이 로고{candidate.axes.x4 !== null ? "·지정상품" : ""}만으로 본 판단이라
+                  이름 없이 로고{candidate.axes.x4 !== null ? "·업종" : ""}만으로 본 판단이라
                   위험도 %는 보이지 않아요
                 </p>
               )}
@@ -572,7 +572,7 @@ function CandidateCard({
                   {ruleLines.map((line) => (
                     <li
                       key={line}
-                      className="flex items-start gap-1.5 text-[11px] font-semibold text-review-deep"
+                      className="flex items-start gap-1.5 text-[11px] font-semibold text-review-text"
                     >
                       <AlertTriangle aria-hidden size={13} className="mt-0.5 shrink-0" />
                       {line}
@@ -596,9 +596,9 @@ function CandidateCard({
               {candidate.salient.removed.length > 0 && (
                 <details className="mt-1.5">
                   <summary className="cursor-pointer text-[10.5px] font-semibold text-sub">
-                    제외 사유 자세히
+                    뺀 까닭 자세히
                   </summary>
-                  <ul className="mt-1 flex flex-col gap-0.5 pl-1" aria-label="제외 토큰 사유 원문">
+                  <ul className="mt-1 flex flex-col gap-0.5 pl-1" aria-label="뺀 낱말의 사유 원문">
                     {candidate.salient.removed.map((item) => (
                       <li key={`${item.side}:${item.token}`} className="text-[10.5px] text-sub">
                         &apos;{item.token}&apos;({SIDE_LABEL[item.side]}) — {item.reason}
@@ -614,7 +614,7 @@ function CandidateCard({
               )}
               {candidate.goods.codes.length > 0 && (
                 <p className="mt-3 text-[11px] text-sub">
-                  지정상품 유사군 {candidate.goods.codes.join(", ")}
+                  지정상품(업종) 유사군 {candidate.goods.codes.join(", ")}
                   {candidate.goods.jaccard !== null &&
                     ` (겹침 ${toPercent(candidate.goods.jaccard)}%)`}
                 </p>
@@ -735,7 +735,7 @@ export default function ResultViewV2({
   const famousState = famousBannerState(result.famous);
   // 로고만 넣은 검색 — 이름이 없고 이미지가 있는 질의(이미지가 없으면 visual_status 가 null, §2-1)
   const logoOnly = !queryHasName && overall.visual_status !== null;
-  // 로고만 넣은 검색의 상표명 입력 안내(§4-9) — 뜨면 같은 내용의 기존 줄("이미지에서 '…'를 읽었어요"·
+  // 로고만 넣은 검색의 상표명 입력 안내(§4-9) — 뜨면 같은 내용의 기존 줄("로고에서 '…'을(를) 읽었어요"·
   // 주의 목록의 NAME_SUGGESTED)은 그리지 않는다. 사진 안내(PHOTO_QUERY)는 주의 목록에서 맨 위로 옮긴다.
   const logoOnlyKind = logoOnlyNoticeKind(logoOnly, overall.query_type.suggested_name);
   const { photo: photoNotice, rest: caveats } = splitCaveats(overall.caveats, logoOnlyKind !== null);
@@ -856,7 +856,7 @@ export default function ResultViewV2({
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <span className="rounded-full bg-card px-2.5 py-1 text-[11px] font-semibold text-sub">
                 유형: {overall.query_type.type}
-                {overall.query_type.source === "ocr" && "(이미지에서 판정)"}
+                {overall.query_type.source === "ocr" && "(로고에서 판정)"}
               </span>
               {onRetypeTo && (
                 <div className="flex gap-1">
@@ -885,7 +885,7 @@ export default function ResultViewV2({
             {logoOnlyKind === null && overall.query_type.suggested_name && onUseSuggestedName && (
               <div className="mt-3 flex flex-wrap items-center gap-2 rounded-md bg-card px-3 py-2">
                 <span className="text-[11.5px] text-sub">
-                  이미지에서 &apos;{overall.query_type.suggested_name}&apos;
+                  로고에서 &apos;{overall.query_type.suggested_name}&apos;
                   {josaEulReul(overall.query_type.suggested_name)} 읽었어요
                 </span>
                 <button
@@ -894,7 +894,7 @@ export default function ResultViewV2({
                   className="press flex items-center gap-1 rounded-full bg-blue-dark px-3 py-1 text-[11px] font-bold text-white"
                 >
                   <Wand2 aria-hidden size={12} />
-                  상표명으로 넣기
+                  상표 이름으로 넣기
                 </button>
               </div>
             )}

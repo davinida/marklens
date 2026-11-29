@@ -86,7 +86,7 @@ def test_exact_name_ranks_first_with_contract_fields(client, meaningful_db):
     body = response.json()
 
     assert body["axis"] == "X3"
-    assert body["note"] == "관념(의미) 유사도만 반영한 참고 정보"
+    assert body["note"] == "관념(뜻) 유사도만 반영한 참고 정보"
     assert body["model"] == "fake"
     assert body["query"] == {"name": "왕", "has_meaning": True, "text": "왕"}
     assert body["searched_count"] == 6
@@ -145,7 +145,7 @@ def test_query_without_meaning_returns_empty_matches_and_note(client, meaningful
     assert body["query"]["has_meaning"] is False
     assert body["query"]["text"] == ""
     assert body["matches"] == []
-    assert body["note"] == "관념 없음(조어)"
+    assert body["note"] == "뜻 없음(조어)"
     assert body["searched_count"] == 6
 
 

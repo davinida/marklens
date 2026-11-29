@@ -130,21 +130,21 @@ describe("유명 상표 확인 배너 — 종류별 문구(글자 그대로)", (
     [
       "이미지 속 글자 강함 · 위험",
       famousMatch({ basis: "이미지 속 글자", notation: "STARBUCKS", matched_text: "STARBUCKS COFFEE", floor: "위험" }),
-      "이미지 속 글자 'STARBUCKS COFFEE'가 널리 알려진 상표 '스타벅스'와 같거나 거의 같아요",
+      "로고 속 글자 'STARBUCKS COFFEE'가 널리 알려진 상표 '스타벅스'와 같거나 거의 같아요",
       BODY_DANGER,
       "강한 일치",
     ],
     [
       "이미지 속 글자 강함 · 검토 권장(글자 없으면 표기)",
       famousMatch({ basis: "이미지 속 글자", notation: "STARBUCKS", matched_text: null, floor: "검토 권장" }),
-      "이미지 속 글자 'STARBUCKS'가 널리 알려진 상표 '스타벅스'와 같거나 거의 같아요",
+      "로고 속 글자 'STARBUCKS'가 널리 알려진 상표 '스타벅스'와 같거나 거의 같아요",
       BODY_REVIEW,
       "강한 일치",
     ],
     [
       "이미지 속 글자 강함 · 글자·표기 모두 없으면 브랜드",
       famousMatch({ basis: "이미지 속 글자", notation: null, matched_text: null, floor: "위험" }),
-      "이미지 속 글자 '스타벅스'가 널리 알려진 상표 '스타벅스'와 같거나 거의 같아요",
+      "로고 속 글자 '스타벅스'가 널리 알려진 상표 '스타벅스'와 같거나 거의 같아요",
       BODY_DANGER,
       "강한 일치",
     ],
@@ -193,8 +193,8 @@ describe("유명 상표 확인 배너 — 조사는 받침에 맞춘다", () => 
     ["이름 약함 · 받침 있음", famousMatch({ brand: "구글", level: "약함", notation: "구글", matched_text: "구굴", floor: "검토 권장" }), "널리 알려진 상표 '구글'과 이름이 닮았어요"],
     ["설명적 사용 · 받침 있음", famousMatch({ brand: "당근", level: "설명적 사용", notation: "당근", matched_text: "당근", floor: null }), "'당근'은 널리 알려진 상표 이름이기도 해요"],
     ["설명적 사용 · 라틴 문자", famousMatch({ brand: "BBQ", level: "설명적 사용", notation: "BBQ", matched_text: "BBQ", floor: null }), "'BBQ'는 널리 알려진 상표 이름이기도 해요"],
-    ["이미지 속 글자 · 둘 다 받침 있음", famousMatch({ brand: "쿠팡", basis: "이미지 속 글자", notation: "쿠팡", matched_text: "쿠팡" }), "이미지 속 글자 '쿠팡'이 널리 알려진 상표 '쿠팡'과 같거나 거의 같아요"],
-    ["이미지 속 글자 · 받침 없음", famousMatch({ basis: "이미지 속 글자", notation: "STARBUCKS", matched_text: "STARBUCKS COFFEE" }), "이미지 속 글자 'STARBUCKS COFFEE'가 널리 알려진 상표 '스타벅스'와 같거나 거의 같아요"],
+    ["이미지 속 글자 · 둘 다 받침 있음", famousMatch({ brand: "쿠팡", basis: "이미지 속 글자", notation: "쿠팡", matched_text: "쿠팡" }), "로고 속 글자 '쿠팡'이 널리 알려진 상표 '쿠팡'과 같거나 거의 같아요"],
+    ["이미지 속 글자 · 받침 없음", famousMatch({ basis: "이미지 속 글자", notation: "STARBUCKS", matched_text: "STARBUCKS COFFEE" }), "로고 속 글자 'STARBUCKS COFFEE'가 널리 알려진 상표 '스타벅스'와 같거나 거의 같아요"],
   ])("%s", (_label, match, title) => {
     renderResult(withFamous([match]));
     expect(screen.getByRole("heading", { name: title })).toBeVisible();
@@ -355,7 +355,7 @@ describe("유명 상표 확인 배너 — 각주·접근성", () => {
         famousMatch({ brand, basis: "이미지 속 글자", notation: null, matched_text: "<b>굵게</b>" }),
       ]),
     );
-    const title = `이미지 속 글자 '<b>굵게</b>'가 널리 알려진 상표 '${brand}'와 같거나 거의 같아요`;
+    const title = `로고 속 글자 '<b>굵게</b>'가 널리 알려진 상표 '${brand}'와 같거나 거의 같아요`;
     const banner = screen.getByRole("region", { name: title });
     expect(within(banner).getByRole("heading", { name: title })).toBeVisible();
     expect(banner.querySelector("b")).toBeNull();

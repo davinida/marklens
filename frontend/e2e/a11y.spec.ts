@@ -132,7 +132,7 @@ const SEMANTIC_RESULT = {
   params: { top_k: 5, min_score: 0.55 },
   threshold: 0.55,
   axis: "X3",
-  note: "관념(의미) 유사도만 반영한 참고 정보",
+  note: "관념(뜻) 유사도만 반영한 참고 정보",
   model: "e2e-fixture",
 };
 
@@ -229,7 +229,7 @@ async function chooseLogo(page: Page) {
   await expect(dialog).toBeHidden();
 }
 async function chooseCafe(page: Page) {
-  await page.getByRole("combobox", { name: "지정상품 검색" }).fill("카페");
+  await page.getByRole("combobox", { name: "업종 검색" }).fill("카페");
   await page
     .getByRole("region", { name: "카페 업종 세트" })
     .getByRole("button", { name: "3개 모두 추가" })
@@ -282,7 +282,7 @@ const STATES: State[] = [
         route.fulfill({
           status: 502,
           contentType: "application/json",
-          body: JSON.stringify({ detail: "KIPRIS 상표명 확인 서비스 응답을 확인하지 못했어요." }),
+          body: JSON.stringify({ detail: "KIPRIS 상표 이름 확인 서비스 응답을 확인하지 못했어요." }),
         }),
       );
       await page.locator('input[type="file"]').setInputFiles({
@@ -302,7 +302,7 @@ const STATES: State[] = [
     setup: async (page) => {
       await fillName(page, "블루커피");
       await page.getByRole("button", { name: "이름 확인" }).click();
-      await expect(page.getByRole("heading", { name: "관념 유사 후보" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "뜻이 비슷한 후보" })).toBeVisible();
       await expect(page.getByText("69%")).toBeVisible();
     },
   },
@@ -429,15 +429,6 @@ const STATES: State[] = [
   },
 ];
 
-// 색을 바꿔야 고칠 수 있어 그대로 둔 위반(눈에 보이는 모습은 바꾸지 않는다는 조건 — docs/MarkLens_UI_평가.md §6).
-// 0절의 상태(입력 다섯·결과 여섯)에는 해당이 없고, 더 본 두 상태에만 있다. 고치면 여기서 지운다.
-const KNOWN: Record<string, string[]> = {
-  // 이름 확인 패널의 "확인 필요" 표시 — 글자색 review-deep 이 review-bg 위에서 4.5:1 에 못 미친다
-  I6_입력_이름_확인_결과: ["color-contrast"],
-  // 펼친 후보 카드의 규칙 사유 줄 — 같은 글자색
-  R1a_결과_후보_카드_펼침: ["color-contrast"],
-};
-
 type Violation = { id: string; impact: string | null; help: string; nodes: string[]; detail: string[] };
 
 async function runAxe(page: Page): Promise<Violation[]> {
@@ -519,10 +510,9 @@ test.describe("accessibility — desktop states drawn from fixtures", () => {
       const violations = await runAxe(page);
       const outline = await headings(page);
       const problems = headingProblems(outline);
-      const known = KNOWN[state.id] ?? [];
+      // 예외 없음 — 색 대비 두 곳(이름 확인 패널의 "등록" 표시·펼친 카드의 규칙 사유 줄)은 글자색을 고쳤다
       const blocking = violations.filter(
-        (item) =>
-          (item.impact === "critical" || item.impact === "serious") && !known.includes(item.id),
+        (item) => item.impact === "critical" || item.impact === "serious",
       );
 
       if (OUT) {
@@ -607,7 +597,7 @@ test.describe("accessibility — keyboard and announcements", () => {
     await expect(name).toHaveValue("블루커피");
 
     // 업종 — 검색칸에 글자를 넣고 화살표·Enter 로 고른다
-    const goods = page.getByRole("combobox", { name: "지정상품 검색" });
+    const goods = page.getByRole("combobox", { name: "업종 검색" });
     await tabTo(page, goods);
     await page.keyboard.type("카페");
     await expect(page.getByRole("option", { name: /카페서비스업/ })).toBeVisible();

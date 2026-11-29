@@ -55,8 +55,8 @@ export const PHOTO_NOTICE_LABEL = "사진 안내";
 /** PHOTO_QUERY — 맨 위 안내 영역으로 옮긴다(문장은 서버가 준 그대로). */
 export const PHOTO_CAVEAT = "사진으로 보여요 — 로고 파일을 올리면 외관 비교가 더 정확해요";
 /** NAME_SUGGESTED 의 머리·꼬리 — 상표명 입력 안내가 같은 내용을 말할 때 주의 목록에서 뺀다. */
-const NAME_SUGGESTED_HEAD = "이미지에서 '";
-const NAME_SUGGESTED_TAIL = "를 읽었어요 — 상표명으로 넣으면 호칭·철자·관념도 비교해요";
+const NAME_SUGGESTED_HEAD = "로고에서 '";
+const NAME_SUGGESTED_TAIL = " 읽었어요 — 상표 이름으로 넣으면 발음·철자·뜻도 비교해요";
 
 export function isNameSuggestedCaveat(caveat: string): boolean {
   return caveat.startsWith(NAME_SUGGESTED_HEAD) && caveat.endsWith(NAME_SUGGESTED_TAIL);

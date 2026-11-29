@@ -65,7 +65,7 @@ function MatchRow({ match }: { match: SemanticMatch }) {
         </span>
         <span className="shrink-0 text-right text-blue-dark">
           <span className="block text-[17px] font-extrabold tnum">{score}%</span>
-          <span className="block text-[9.5px] font-semibold">관념 유사도</span>
+          <span className="block text-[9.5px] font-semibold">관념(뜻) 유사도</span>
         </span>
       </div>
       <span aria-hidden className="mt-2 block h-1.5 overflow-hidden rounded-sm bg-low-bg">
@@ -85,15 +85,15 @@ export default function SemanticMatchesSection({
   if (phase.name === "idle") return null;
   const data = phase.name === "result" ? phase.data : null;
   const subtitle = data
-    ? `X3 관념 유사도 · DB ${data.searched_count}건 대상 · 참고 정보`
-    : "X3 관념 유사도 · 참고 정보";
+    ? `X3 관념(뜻) 유사도 · DB ${data.searched_count}건 대상 · 참고 정보`
+    : "X3 관념(뜻) 유사도 · 참고 정보";
   const minPercent = data ? Math.round((data.threshold ?? data.params.min_score) * 100) : null;
 
   return (
     <div data-semantic-matches>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h3 className="text-[14px] font-extrabold text-ink">관념 유사 후보</h3>
+          <h3 className="text-[14px] font-extrabold text-ink">뜻이 비슷한 후보</h3>
           <p className="mt-0.5 text-[11px] text-sub tnum">{subtitle}</p>
         </div>
         {data && data.matches.length > 0 && (
@@ -105,7 +105,7 @@ export default function SemanticMatchesSection({
 
       {phase.name === "loading" && (
         <p role="status" aria-live="polite" className="mt-3 text-[12px] text-sub">
-          관념 유사도를 계산하는 중이에요.
+          뜻 유사도를 계산하는 중이에요.
         </p>
       )}
 
@@ -119,16 +119,16 @@ export default function SemanticMatchesSection({
         <>
           {live && (
             <p role="status" aria-live="polite" className="sr-only">
-              관념 유사도 계산 완료. 후보 {data.matches.length}건입니다.
+              뜻 유사도 계산이 끝났어요. 후보 {data.matches.length}건이에요.
             </p>
           )}
           {!data.query.has_meaning ? (
             <p className="mt-3 text-[12px] leading-relaxed text-sub">
-              입력한 이름에 사전적 의미가 없어(조어) 관념을 비교하지 않았어요.
+              입력한 이름에 사전적 의미가 없어(조어) 뜻을 비교하지 않았어요.
             </p>
           ) : data.matches.length === 0 ? (
             <p className="mt-3 text-[12px] leading-relaxed text-sub">
-              유사도 {minPercent}% 이상인 등록상표가 없습니다.
+              유사도 {minPercent}% 이상인 등록상표가 없어요.
             </p>
           ) : (
             <ul className="mt-2">
@@ -138,7 +138,7 @@ export default function SemanticMatchesSection({
             </ul>
           )}
           <p className="mt-3 border-t border-line pt-3 text-[11px] leading-relaxed text-sub">
-            {data.note ?? "관념(의미) 유사도만 반영한 참고 정보"} · 외관·호칭·지정상품은 반영되지
+            {data.note ?? "관념(뜻) 유사도만 반영한 참고 정보"} · 철자·로고·발음·업종은 반영되지
             않았고, 법적 판단이 아니에요.
           </p>
         </>
