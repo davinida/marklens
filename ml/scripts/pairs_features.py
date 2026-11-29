@@ -276,6 +276,9 @@ def name_axes(name_a: str, name_b_: str, goods: frozenset[str], model: Distincti
     """
     name_a = model.split_goods_suffix(name_a or "")
     name_b_ = model.split_goods_suffix(name_b_ or "")
+    # 유명 표기의 조각이 쌍의 공통 약한 낱말이면 이 쌍만 조각으로(v1.4.11 famous_piece_generic —
+    # 서비스 compute_pair_axes 와 같게, 되돌리기 MARKLENS_RULES=v1.4.10)
+    name_a, name_b_ = model.pair_names(name_a, name_b_, goods or None)
     out = {"x1": "", "x2_text": "", "x3": "", "x3_raw": "", "x1_d": "", "x2_text_d": "", "x3_d": "",
            "x2_text_v2": "", "x2_text_d_v2": "",
            "has_distinctive_part_a": int(model.has_distinctive_part(name_a, goods or None)),
@@ -350,7 +353,7 @@ def build_features(label_rows: list[dict], image_rows: list[dict], *,
                    rounds: dict[str, str] | None = None, photo_embeddings=None,
                    augmented: set[str] | None = None) -> list[dict]:
     """photo_embeddings(상대 경로 목록) → {경로: CLIP 벡터} 가 있으면 사진A·사진B 를 채운다."""
-    model = model or load_distinctiveness(famous_no_split=True)  # 엔진의 채점과 같게(v1.4.10)
+    model = model or load_distinctiveness(engine=True)  # 엔진의 채점과 같게(v1.4.10·v1.4.11)
     by_key, by_case = image_index(image_rows)
     targets = target_rows(label_rows)
     matched = [find_image_row(row, by_key, by_case) for row in targets]
@@ -765,7 +768,7 @@ def refresh_easy(easy_path: Path, features_path: Path, labels_path: Path,
                  image_pairs_path: Path, metadata_path: Path, *,
                  model: Distinctiveness | None = None, providers=None) -> dict:
     """pairs_features_easy.csv 를 제자리에서 다시 계산한다(쌍 목록·이미지 축 유지)."""
-    model = model or load_distinctiveness(famous_no_split=True)  # 엔진의 채점과 같게(v1.4.10)
+    model = model or load_distinctiveness(engine=True)  # 엔진의 채점과 같게(v1.4.10·v1.4.11)
     easy_rows = read_csv(easy_path)
     features = read_csv(features_path)
     label_rows = read_csv(labels_path)
@@ -854,7 +857,7 @@ def run(labels_path: Path, image_pairs_path: Path, out_path: Path, *,
         metadata_path: Path = DEFAULT_METADATA, seed: int = 0, easy_images=None) -> dict:
     """easy_images = (trial_embeddings, db_embeddings) 가 있으면 사진A·사진B(심결 추출 이미지의 사진
     판정)와 쉬운 음성 이미지 축을 채운다. 없으면 사진 열은 빈 칸."""
-    model = model or load_distinctiveness(famous_no_split=True)  # 엔진의 채점과 같게(v1.4.10)
+    model = model or load_distinctiveness(engine=True)  # 엔진의 채점과 같게(v1.4.10·v1.4.11)
     label_rows = read_csv(labels_path)
     image_rows = read_csv(image_pairs_path) if Path(image_pairs_path).exists() else []
     queue_path = Path(labels_path).with_name(DEFAULT_QUEUE_NAME)

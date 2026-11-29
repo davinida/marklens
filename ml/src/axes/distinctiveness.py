@@ -124,6 +124,23 @@ DESCRIPTIVE_KINDS: tuple[str, ...] = (
     "사용방법", "시기",
 )
 DEFAULT_DESCRIPTIVE_PATH = DEFAULT_DIR / "descriptive_terms.json"
+# 엔진 규칙 v1.4.11 의 식별력 항목(ml/src/rules.py) — 엔진의 채점·관념 캐시·학습 특징이 켠 모델에만
+# (load_distinctiveness(engine=True)). 기본 적재와 유명 상표 확인에 넘기는 모델에는 쓰지 않는다.
+ENGINE_ITEMS: tuple[str, ...] = ("famous_no_split", "famous_common_terms", "company_forms",
+                                 "generic_name_codes", "retail_descriptive_codes",
+                                 "famous_piece_generic")
+# (1) 보통 낱말인 유명 낱말을 그 업종의 3호에 — 사람 승인 전(approved false) 추가 목록
+DEFAULT_ADDED_TERMS_PATH = DEFAULT_DIR / "descriptive_terms_added.json"
+ADDED_TERMS_VERSION = "descriptive_terms_added_v1"
+# (2) 회사 형태 낱말 — 모든 업종에서 식별력 없는 말. X1 normalize_name 이 이미 버리는 것(주식회사·
+# co·ltd …)은 다른 낱말과 함께면 낱말 목록에 오지 않고, 낱말이 이것뿐일 때만 판정된다. "(주)·㈜" 는
+# 기호로 지워져(X1 _COMPANY_MARK_RE) 낱말이 되지 않는다. 붙여 쓴 꼴(마크렌즈주식회사)은 낱말로
+# 나뉘지 않아 잡지 못한다(식별력 설계 §12).
+COMPANY_FORMS: frozenset[str] = frozenset({
+    "주식회사", "유한회사", "합자회사", "합명회사", "사단법인", "재단법인", "협동조합",
+    "co", "corp", "inc", "ltd", "llc", "company", "corporation", "limited",
+})
+COMPANY_FORM_REASON = "회사 형태"
 ENV_DESCRIPTIVE_PATH = "MARKLENS_DESCRIPTIVE_TERMS"
 # 사람 검토(review_ui 약한 토큰 탭)가 "약하지 않다"고 뺀 토큰 — 적재 때 읽어 점수 1.0 으로 둔다
 DEFAULT_OVERRIDES_PATH = DEFAULT_DIR / "weak_token_overrides.json"
@@ -468,6 +485,62 @@ def goods_index(goods_map) -> tuple[GoodsNameIndex, dict[str, frozenset[int]]]:
     )
 
 
+_RETAIL_NAME = re.compile(
+    r"^(.*?)\s*(?:판매대행업|판매알선업|판매업|도매업|소매업|중개업)(?:\(.*\))?$")
+
+
+def retail_index(goods_map) -> dict[str, frozenset[int]]:
+    """변환표 → 35류(판매업) 유사군 코드 → 그 코드의 판매업이 파는 상품의 류(35 말고) — (4) 35류의
+    3호를 질의의 유사군으로 좁힐 때 쓴다. 판매업 명칭("가공된 커피 판매업(도소매·중개·대행)")에서
+    판매업을 뗀 꼴이 고시 명칭이면 그 명칭의 류(가공된 커피 → 30류). 편의점업·백화점업처럼 상품이
+    적히지 않은 판매업은 빈 집합."""
+    classes_of: dict[str, set[int]] = {}
+    for entry in goods_map.entries:
+        classes_of.setdefault(entry.name, set()).add(entry.nice_class)
+    out: dict[str, set[int]] = {}
+    for entry in goods_map.entries:
+        if entry.nice_class != RETAIL_CLASS:
+            continue
+        match = _RETAIL_NAME.match(entry.name)
+        sold = classes_of.get(match.group(1).strip(), set()) if match else set()
+        for code in entry.similarity_codes:
+            out.setdefault(code, set()).update(sold - {RETAIL_CLASS})
+    return {code: frozenset(classes) for code, classes in out.items()}
+
+
+def read_added_terms(path: str | os.PathLike[str] | None = None,
+                     base: dict[str, DescriptiveTerm] | None = None) -> dict[str, DescriptiveTerm]:
+    """(1) 추가 3호 항목(descriptive_terms_added.json) — 그 낱말이 원래 3호 목록에도 있으면 류를
+    합친다(종류·절대는 원래 항목)."""
+    data = json.loads(Path(path or DEFAULT_ADDED_TERMS_PATH).read_text(encoding="utf-8"))
+    if data.get("version") != ADDED_TERMS_VERSION:
+        raise ValueError(f"descriptive_terms_added: version 은 {ADDED_TERMS_VERSION} 이어야 합니다")
+    base = DESCRIPTIVE_TERMS if base is None else base
+    out: dict[str, DescriptiveTerm] = {}
+    for word, item in data["terms"].items():
+        kind = str(item["kind"])
+        if kind not in DESCRIPTIVE_KINDS:
+            raise ValueError(f"descriptive_terms_added: {word} 의 kind {kind!r} 는 쓸 수 없습니다")
+        absolute = bool(item.get("absolute", False))
+        classes = None if absolute else frozenset(int(c) for c in item["classes"])
+        old = base.get(word)
+        if old is not None:
+            kind, absolute = old.kind, old.absolute or absolute
+            if old.classes is not None and classes is not None:
+                classes = classes | old.classes
+        out[word] = DescriptiveTerm(kind, absolute, None if absolute else classes,
+                                    str(item.get("note", "")), bool(item.get("approved", False)))
+    return out
+
+
+def read_famous_pieces(path: str | os.PathLike[str] | None = None) -> dict[str, tuple[str, ...]]:
+    """(5) 유명 예외 낱말 → v1.4.9 의 상품 접미어 분리 조각(famous_tokens.json 의 split_in_engine —
+    목록을 만든 때 엔진이 나누던 꼴, 컴포즈커피 → 컴포즈·커피)."""
+    data = json.loads(Path(path or DEFAULT_FAMOUS_TOKENS_PATH).read_text(encoding="utf-8"))
+    return {str(row["넣은_낱말"]): tuple(str(piece) for piece in row["판정에서_낱말"])
+            for row in data.get("split_in_engine", [])}
+
+
 FAMOUS_TOKEN_SECTION = "[식별력 토큰]"
 
 
@@ -652,6 +725,10 @@ class Distinctiveness:
         famous_industries: dict[str, tuple[FamousIndustry, ...]] | None = None,
         class_tables: QueryClassTables | None = None,
         no_split: Iterable[str] = (),
+        engine_items: Iterable[str] = (),
+        added_terms: dict[str, DescriptiveTerm] | None = None,
+        retail_classes: dict[str, frozenset[int]] | None = None,
+        famous_pieces: dict[str, tuple[str, ...]] | None = None,
         goods_names: GoodsNameIndex | None = None,
         code_classes: dict[str, frozenset[int]] | None = None,
         theta: float = THETA,
@@ -668,9 +745,17 @@ class Distinctiveness:
         # 겹침 규칙의 판정 업종 류를 정하는 표(서비스의 유명 상표 확인과 같은 것 — 없으면 류 전부)
         self.class_tables = class_tables
         # 상품 접미어 분리로 쪼개지 않는 낱말(v1.4.10 famous_no_split — 등록부 기준 유명 예외 낱말).
-        # 엔진의 채점·학습 특징만 켠다(load_distinctiveness(famous_no_split=True)) — 기본 적재와
+        # 엔진의 채점·학습 특징만 켠다(load_distinctiveness(engine=True)) — 기본 적재와
         # 유명 상표 확인(잠긴 판정 모듈·등록부 만들기)에 넘기는 모델은 비어 있다(without_no_split)
         self.no_split = frozenset(no_split)
+        # 엔진 규칙 v1.4.11 의 식별력 항목 가운데 이 모델에서 켜진 것(ENGINE_ITEMS — 엔진 모델만)
+        self.engine_items = frozenset(engine_items)
+        # (1) 추가 3호 항목(그 낱말의 원래 항목과 류를 합친 것) · (4) 35류 유사군 코드 → 파는
+        # 상품의 류
+        # · (5) 유명 예외 낱말 → v1.4.9 의 접미어 분리 조각(famous_tokens.json split_in_engine)
+        self.added_terms = dict(added_terms or {})
+        self.retail_classes = retail_classes or {}
+        self.famous_pieces = famous_pieces or {}
         self.overrides = frozenset(overrides)  # 사람 검토가 약한 토큰에서 뺀 것 → 1.0
         self.goods_names: GoodsNameIndex = goods_names or {}
         self.code_classes = code_classes or {}
@@ -679,14 +764,51 @@ class Distinctiveness:
         self._judge_cache: dict[tuple, TokenJudgement] = {}
 
     def without_no_split(self) -> Distinctiveness:
-        """같은 모델에서 유명 예외 낱말의 접미어 분리 예외(no_split)만 뺀 얕은 사본 — 유명 상표
-        확인(잠긴 판정 모듈)에 넘겨 v1.4.9 와 같은 분리를 보게 한다. 통계·목록은 함께 쓴다."""
-        if not self.no_split:
+        """같은 모델에서 엔진 규칙(v1.4.10 접미어 분리 예외 no_split·v1.4.11 의 식별력 항목)을 모두
+        뺀 얕은 사본 — 유명 상표 확인(잠긴 판정 모듈)에 넘겨 v1.4.9 와 같은 판정·분리를 보게 한다.
+        통계·목록은 함께 쓴다."""
+        if not self.no_split and not self.engine_items:
             return self
         clone = copy.copy(self)
         clone.no_split = frozenset()
+        clone.engine_items = frozenset()
+        clone.added_terms = {}
         clone._judge_cache = {}
         return clone
+
+    def retail_sells(self, term: DescriptiveTerm, goods_codes: frozenset[str]) -> bool:
+        """(4) 질의의 35류 유사군 가운데 그 3호 낱말의 류(35 말고)의 상품을 파는 판매업이 있는가
+        (가공된 커피 판매업 S2005 → 30류 ↔ 커피·coffee 류 30·43)."""
+        wanted = (term.classes or frozenset()) - {RETAIL_CLASS}
+        if not wanted:
+            return True  # 35류에만 정해진 낱말(마트·shop·mall …)은 판매업 자체를 설명 — 좁히지 않음
+        return any(self.retail_classes.get(code, frozenset()) & wanted for code in goods_codes)
+
+    def pair_names(self, name_a: str, name_b: str, goods_codes: Iterable[str] | None = None
+                   ) -> tuple[str, str]:
+        """(5) v1.4.11: 유명 표기의 조각은 쌍의 공통 약한 낱말일 때만 본다 — 한쪽 이름의 유명 예외
+        낱말(쪼개지 않은 꼴)의 v1.4.9 조각 가운데 쌍의 업종에서 약하고 다른 이름에도 낱말로 있는
+        것이 있으면, 이 쌍에서는 그 낱말을 조각으로 나눈 이름을 돌려준다(엽기떡볶이 ↔ 맛있는 떡볶이
+        → 엽기 떡볶이 — 떡볶이가 양쪽에서 빠짐, v1.4.9 와 같음; 메가커피 ↔ 메가 커피 도 v1.4.9 처럼
+        메가 ↔ 메가). 그 밖에는 이름 그대로(투썸플레이스는 쪼개지 않는다)."""
+        if "famous_piece_generic" not in self.engine_items or not self.famous_pieces:
+            return name_a, name_b
+        goods = frozenset(c.strip().upper() for c in (goods_codes or ()) if c and c.strip()) or None
+        tokens_a, tokens_b = normalize_name(name_a), normalize_name(name_b)
+
+        def resplit(name: str, own: list[str], other: set[str]) -> str:
+            for token in own:
+                pieces = self.famous_pieces.get(token)
+                if pieces and any(piece in other and self.judge(piece, goods).score < self.theta
+                                  for piece in pieces):
+                    # 같은 문자의 글자가 앞뒤에 붙지 않은 곳만(동대문엽기떡볶이 안의
+                    # 엽기떡볶이는 아님)
+                    same = "가-힣" if re.match(r"[가-힣]", token) else "a-z0-9"
+                    pattern = f"(?<![{same}]){re.escape(token)}(?![{same}])"
+                    name = re.sub(pattern, " ".join(pieces), name, flags=re.IGNORECASE)
+            return name
+
+        return resplit(name_a, tokens_a, set(tokens_b)), resplit(name_b, tokens_b, set(tokens_a))
 
     # ---- 1호 ----
     def is_generic_name(self, token: str, goods_codes: frozenset[str] | None) -> bool:
@@ -695,6 +817,9 @@ class Distinctiveness:
             return False
         if not goods_codes:
             return True  # 전역: 고시 단일 명칭과 일치
+        if "generic_name_codes" in self.engine_items:
+            # (3) v1.4.11: 질의의 유사군과 겹치는 고시 명칭만(류만 같으면 아님 — 카페 + 나무)
+            return any(codes & goods_codes for _nice_class, codes in items)
         classes: set[int] = set()
         for code in goods_codes:
             classes.update(self.code_classes.get(code, ()))
@@ -735,7 +860,7 @@ class Distinctiveness:
         descriptive = DESCRIPTIVE_TERMS if self.descriptive is None else self.descriptive
         cap: float | None = None
         cap_reason = ""
-        term = descriptive.get(token)
+        term = self.added_terms.get(token) or descriptive.get(token)
         if term is not None:
             if term.absolute:
                 reasons.append(f"3호 기술적 표장(절대):{term.kind}")
@@ -748,6 +873,11 @@ class Distinctiveness:
                 for code in goods:
                     goods_classes.update(self.code_classes.get(code, ()))
                 hit = sorted(goods_classes & term.classes)
+                if (hit == [RETAIL_CLASS] and "retail_descriptive_codes" in self.engine_items
+                        and not self.retail_sells(term, goods)):
+                    # (4) v1.4.11: 35류(판매업)로만 맞으면 질의의 35류 유사군이 그 낱말의 류의
+                    # 상품을 파는 판매업일 때만(의류 판매업 + 커피 는 아님)
+                    hit = []
                 if hit:
                     reasons.append(f"3호 기술적 표장:{term.kind}(류 {','.join(map(str, hit))})")
         if self.is_generic_name(token, goods):
@@ -758,6 +888,8 @@ class Distinctiveness:
             reasons.append("5호 흔한 성")
         if is_simple_mark(token):
             reasons.append("6호 간단 표장")
+        if "company_forms" in self.engine_items and token in COMPANY_FORMS:
+            reasons.append(COMPANY_FORM_REASON)  # (2) v1.4.11: 회사 형태 — 업종 불문
         if reasons:
             return TokenJudgement(token, 0.0, tuple(reasons))
         if token in self.overrides:
@@ -937,7 +1069,11 @@ class Distinctiveness:
         (전부 식별력이 없으면 전체로 대비 — 2000후2453). 양쪽에 같은 순서로 있는 약한 토큰
         2개 이상의 결합(`combined_weak_run` — weak_run_version 2 는 두 이름 모두에서 붙어 있는
         구간만, 1 은 v0.2–v0.3 부분열)과 붙여쓴 결합어에 대응하는 토큰열(`combined_single_match`,
-        v0.3)은 요부 후보로 보아 넘기지 않는다. X1 의 제거 전 전체 결합 후보는 X1 이 유지한다."""
+        v0.3)은 요부 후보로 보아 넘기지 않는다. X1 의 제거 전 전체 결합 후보는 X1 이 유지한다.
+        v1.4.11(famous_piece_generic): 유명 표기의 v1.4.9 조각이 이 쌍의 약한 낱말로 다른 이름에도
+        있으면 조각으로 나눈 이름에서 찾는다(pair_names — 축 계산 compute_pair_axes 도 같은 이름을
+        견준다; 이미 나눈 이름이면 그대로)."""
+        name_a, name_b = self.pair_names(name_a, name_b, goods_codes)
         generic: set[str] = set()
         for name in (name_a, name_b):
             if self.has_distinctive_part(name, goods_codes):
@@ -1152,12 +1288,14 @@ def build(
     famous_industries: dict[str, tuple[FamousIndustry, ...]] | None = None,
     famous_mode: str | None = None, class_tables: QueryClassTables | None = None,
     theta: float = THETA, theta_a: int = THETA_A, theta_n: int = THETA_N,
-    overrides: Iterable[str] | None = None, famous_no_split: bool = False,
+    overrides: Iterable[str] | None = None, famous_no_split: bool = False, engine: bool = False,
 ) -> Distinctiveness:
     """famous 를 주면 그 낱말(겹침 규칙은 famous_industries 를 줄 때만), 주지 않으면 famous_mode
     (없으면 MARKLENS_FAMOUS_TOKENS) 의 목록 — registry 는 famous_tokens.json 과 겹침 규칙, legacy 는
     옛 목록과 규칙 없음. 겹침 규칙이 있고 변환표를 주면 판정 업종의 류를 정하는 표(class_tables —
-    없으면 변환표와 기본 업종 세트에서)를 함께 둔다."""
+    없으면 변환표와 기본 업종 세트에서)를 함께 둔다. engine(=famous_no_split, v1.4.10 의 이름) 이면
+    엔진 규칙의 식별력 항목(ENGINE_ITEMS 가운데 지금 판에서 켜진 것)을 켠다 — 엔진의 채점·관념
+    캐시·학습 특징만."""
     goods_names, code_classes = goods_index(goods_map) if goods_map is not None else ({}, {})
     if famous is None:
         if famous_tokens_mode(famous_mode) == FAMOUS_TOKENS_LEGACY:
@@ -1170,11 +1308,20 @@ def build(
     # 등록부 기준 목록이고, 규칙 항목이 켜졌을 때만; 옛 목록·되돌리기에서는 예전처럼 나눈다)
     from .. import rules
 
-    no_split = famous if (famous_no_split and famous_industries is not None
-                          and rules.enabled("famous_no_split")) else ()
+    engine = engine or famous_no_split
+    items = (frozenset(ENGINE_ITEMS) & rules.active_items()) if engine else frozenset()
+    no_split = famous if ("famous_no_split" in items and famous_industries is not None) else ()
+    # 등록부 기준 목록일 때만 쓰는 항목(옛 목록·되돌리기에서는 예전 그대로)
+    if famous_industries is None:
+        items -= {"famous_common_terms", "famous_piece_generic"}
     return Distinctiveness(
         stats, famous=famous, famous_industries=famous_industries, class_tables=class_tables,
-        no_split=no_split, goods_names=goods_names,
+        no_split=no_split, engine_items=items - {"famous_no_split"},
+        added_terms=read_added_terms() if "famous_common_terms" in items else None,
+        retail_classes=(retail_index(goods_map) if "retail_descriptive_codes" in items
+                        and goods_map is not None else None),
+        famous_pieces=read_famous_pieces() if "famous_piece_generic" in items else None,
+        goods_names=goods_names,
         code_classes=code_classes, theta=theta, theta_a=theta_a, theta_n=theta_n,
         overrides=read_weak_overrides() if overrides is None else overrides,
     )
@@ -1182,27 +1329,29 @@ def build(
 
 @functools.lru_cache(maxsize=8)
 def _load_cached(path_text: str, with_goods: bool, famous_mode: str,
-                 famous_no_split: bool = False) -> Distinctiveness:
+                 items: frozenset[str] = frozenset()) -> Distinctiveness:
     goods_map = None
     if with_goods:
         from .goods_map import load_goods_map
 
         goods_map = load_goods_map()
     return build(read_stats(Path(path_text)), goods_map=goods_map, famous_mode=famous_mode,
-                 famous_no_split=famous_no_split)
+                 engine=bool(items))
 
 
 def load_distinctiveness(
     path: str | os.PathLike[str] | None = None, *, with_goods: bool = True,
-    famous_tokens: str | None = None, famous_no_split: bool = False,
+    famous_tokens: str | None = None, famous_no_split: bool = False, engine: bool = False,
 ) -> Distinctiveness:
     """기본 통계 파일(또는 MARKLENS_DISTINCTIVENESS_STATS)과 변환표로 모델을 적재한다(프로세스
     캐시). famous_tokens = 유명 예외 낱말의 판(registry·legacy — 없으면 MARKLENS_FAMOUS_TOKENS).
-    famous_no_split = 유명 예외 낱말을 상품 접미어 분리로 쪼개지 않는다(v1.4.10 — 엔진의 채점과
-    학습 특징이 켠다; 규칙 항목 famous_no_split 이 꺼져 있거나 옛 목록이면 무시)."""
+    engine(v1.4.10 의 이름 famous_no_split 도 같음) = 엔진 규칙의 식별력 항목을 켠 모델 — 엔진의
+    채점·관념 캐시·학습 특징이 켠다(ENGINE_ITEMS 가운데 지금 판에서 켜진 것; 옛 목록이면 등록부
+    기준 항목은 빠짐). 기본 적재는 v1.4.9 의 판정 그대로."""
     from .. import rules
 
-    on = bool(famous_no_split) and rules.enabled("famous_no_split")
+    on = (frozenset(ENGINE_ITEMS) & rules.active_items() if (engine or famous_no_split)
+          else frozenset())
     return _load_cached(str(resolve_stats_path(path)), with_goods,
                         famous_tokens_mode(famous_tokens), on)
 

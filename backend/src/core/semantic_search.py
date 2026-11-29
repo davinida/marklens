@@ -155,8 +155,7 @@ def reset() -> None:
 
 def _distinct():
     """식별력 모델 — 엔진(multi_search)과 같은 함수·인자(프로세스 캐시라 같은 객체)."""
-    return load_distinctiveness(with_goods=True, famous_tokens=config.FAMOUS_TOKENS,
-                                famous_no_split=True)
+    return load_distinctiveness(with_goods=True, famous_tokens=config.FAMOUS_TOKENS, engine=True)
 
 
 def _labse_entries(records: list[dict]) -> tuple[list[SemanticEntry], int, list[str]]:
@@ -350,12 +349,24 @@ def labse_scores(query: str, entries: list[SemanticEntry], goods: frozenset[str]
     distinct = _distinct()
     query_split = distinct.split_goods_suffix(clean_name(query))
     query_goods = frozenset(goods or ())
-    items = [(entry.split,
-              distinct.pair_generic(query_split, entry.split, (query_goods | entry.goods) or None,
-                                    weak_run_version=weak_run_version),
-              entry.pieces)
-             for entry in entries]
-    return x3_pieces.score_many(query_split, items)
+    items = []
+    resplit: dict[int, float | None] = {}
+    for index, entry in enumerate(entries):
+        pair_goods = (query_goods | entry.goods) or None
+        # 유명 표기의 조각이 이 쌍의 공통 약한 낱말이면 이 쌍만 조각으로(v1.4.11
+        # famous_piece_generic — 통합 검색의 후보 관념 값 compute_pair_axes 와 같은 식; 드물어
+        # 하나씩 매긴다)
+        name_a, name_b = distinct.pair_names(query_split, entry.split, pair_goods)
+        generic = distinct.pair_generic(name_a, name_b, pair_goods,
+                                        weak_run_version=weak_run_version)
+        if (name_a, name_b) != (query_split, entry.split):
+            resplit[index] = x3_pieces.score(name_a, name_b, generic,
+                                             x3_pieces.pieces_for(name_b, distinct))
+        items.append((entry.split, generic, entry.pieces))
+    scores = x3_pieces.score_many(query_split, items)
+    for index, value in resplit.items():
+        scores[index] = value
+    return scores
 
 
 def search(name: str, top_k: int, min_score: float, *, goods: frozenset[str] | None = None,

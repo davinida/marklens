@@ -84,6 +84,7 @@ def test_reason_codes_cover_every_code_the_judgement_can_emit():
         "4호 지명": "4호 지명", "5호 흔한 성": "5호 흔한 성", "6호 간단 표장": "6호 간단 표장",
         "일반어(zipf 4.6)": "일반어", "다수 등록(A=4, N=4)": "다수 등록",
         "사람 검토 제외(weak_token_overrides)": "사람 검토 제외",
+        "회사 형태": "회사 형태",  # 엔진 규칙 v1.4.11 company_forms
     }
     for kind in DESCRIPTIVE_KINDS:
         samples[f"3호 기술적 표장(절대):{kind}"] = "3호 기술적 표장(절대)"

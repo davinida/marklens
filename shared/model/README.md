@@ -22,7 +22,7 @@
 
 재학습(프로젝트 루트, KIPRIS 호출 0, 기본 2방법 약 13초): `ml/venv/bin/python ml/scripts/pairs_features.py --fill-easy-images`(쉬운 음성 이미지 축, 5초) →
 `ml/venv/bin/python ml/scripts/train_risk_model.py`(이 파일 `risk_model_v1.json` 에 쓴다 — 런타임 `V13_MODEL_PATH`). 2026-11-29 부터 서비스 기본 모델은 아래
-`risk_model_v1.4.9.json`(런타임 `MODEL_VERSION` risk_model_v1.4.9, `DEFAULT_MODEL_PATH`; 같은 날 PR #128 은 `risk_model_v1.4.8.json`, 2026-11-26 은 `risk_model_v1.4.7.json`, 2026-11-24 는 `risk_model_v1.4.6.json`, 같은 날 PR #112 는 `risk_model_v1.4.5.json`, 2026-11-23 은 `risk_model_v1.4.3.json`·`risk_model_v1.4.2.json`·`risk_model_v1.4.1.json`, 2026-11-20–22 는 `risk_model_v1.4.json`)이고 이 파일은 이름 있는 계수의 원본으로 남는다. v1–v1.2.1 JSON 도 적재한다
+`risk_model_v1.4.11.json`(런타임 `MODEL_VERSION` risk_model_v1.4.11, `DEFAULT_MODEL_PATH`; 같은 날 PR #131 은 `risk_model_v1.4.10.json`, PR #128 은 `risk_model_v1.4.9.json`, PR #127 은 `risk_model_v1.4.8.json`, 2026-11-26 은 `risk_model_v1.4.7.json`, 2026-11-24 는 `risk_model_v1.4.6.json`, 같은 날 PR #112 는 `risk_model_v1.4.5.json`, 2026-11-23 은 `risk_model_v1.4.3.json`·`risk_model_v1.4.2.json`·`risk_model_v1.4.1.json`, 2026-11-20–22 는 `risk_model_v1.4.json`)이고 이 파일은 이름 있는 계수의 원본으로 남는다. v1–v1.2.1 JSON 도 적재한다
 (패턴 없는 JSON 은 최상위 계수 집합 하나로, 없는 키는 규칙 미적용).
 
 런타임은 이름 없는 이미지+업종 집합(`nameless_patterns["x2_whole+x4"]`)의 **곱하기 항**도 읽는다(2026-11-24, 설계 §7-12 — 서비스 기본
@@ -48,9 +48,29 @@ v1.4.6 이 켠다): 이름 곱 `x1_d×x4`·`x2_text_d×x4`·`x3_d×x4`·
 응답의 선택 필드를 더한다(계약 v2 §2-6). 위험도 계산(`risk_score`)에는 쓰지 않는 표시다 — 키가 없는 JSON(v1.4.6 까지)은 예전과 똑같이
 동작한다. 적재 검증: `enabled` 는 true/false, 켜려면 `version` 과 64자리 16진수 `confirmed_sha256` 이 있어야 한다.
 
-## `risk_model_v1.4.9.json` — v1.4.9 (유명 예외 낱말을 유명 상표 등록부 기준으로), 서비스 기본 모델 (2026-11-29)
+## `risk_model_v1.4.11.json` — v1.4.11 (엔진 규칙의 판 v1.4.11 — 식별력 판정의 정리 다섯), 서비스 기본 모델 (2026-11-29)
 
-**2026-11-29 부터 서비스가 읽는 기본 모델이다**(`DEFAULT_MODEL_PATH` = `V149_MODEL_PATH`). 아래 `risk_model_v1.4.8.json` 에서 판 이름(`version`)과
+**2026-11-29 부터 서비스가 읽는 기본 모델이다**(`DEFAULT_MODEL_PATH` = `V1411_MODEL_PATH`). 아래 `risk_model_v1.4.10.json` 에서 판 이름
+(`version`)과 설명(`meta.rules` — 엔진 규칙의 판 `rules` v1.4.11 과 그 항목 `items` 여덟)만 다르다 — 계수·등급 기준·단독 임계값·규칙
+표시는 v1.4.10 그대로다. 달라지는 것은 엔진 규칙(`ml/src/rules.py`)의 판이다: v1.4.10 의 항목 셋 + 식별력 판정의 정리 다섯 —
+보통 낱말인 유명 낱말 12를 그 업종의 3호에(`famous_common_terms` — `shared/distinctiveness/descriptive_terms_added.json`), 회사 형태
+낱말(`company_forms`), 1호를 질의의 유사군으로(`generic_name_codes`), 35류로만 맞는 3호를 질의의 35류 유사군으로(`retail_descriptive_codes`),
+유명 표기의 조각은 쌍의 공통 약한 낱말일 때만(`famous_piece_generic`) — 통합 모델 설계 §7-20, 식별력 설계 §12. 식별력 항목은 엔진의
+채점·관념 캐시·학습 특징이 켠 모델(`load_distinctiveness(engine=True)`)에만 쓴다. 되돌리기 `MARKLENS_RULES=v1.4.10` → v1.4.10,
+`v1.4.9` → v1.4.9(`resolve_model_path`·`RULES_MODEL_PATHS`). `ml/tests/test_risk_model.py` 가 v1.4.10 과 다른 키가 `version`·`meta.rules`
+뿐인지, `items` 가 `rules.ITEMS` 인지 본다 — 판에 항목을 더하거나 빼면 이 파일의 설명도 고친다.
+
+## `risk_model_v1.4.10.json` — v1.4.10 (엔진 규칙의 판 v1.4.10), v1.4.11 의 원본 (2026-11-29)
+
+아래 `risk_model_v1.4.9.json` 에서 판 이름(`version`)과 설명(`meta.rules` — 엔진 규칙의 판 `rules` v1.4.10 과 그 항목 `items`)만 다르다 —
+계수·등급 기준·단독 임계값·규칙 표시는 v1.4.9 그대로다. 달라지는 것은 엔진 규칙(`ml/src/rules.py`)의 판이다: 짧은 낱말의 철자 헛경고
+(`short_spelling`), 영문명만 있는 표장을 관념 캐시에(`x3_english_names`), 유명 예외 낱말을 상품 접미어로 쪼개지 않기(`famous_no_split`)
+— 통합 모델 설계 §7-18. 런타임은 `rules_of(model)`(v1.4.10·v1.4.11·그 밖 v1.4.9)로 엔진의 판과 계수 파일이 어긋나면 기동 로그에
+경고한다. `MARKLENS_RULES=v1.4.10` 이면 이 파일, `v1.4.9` 면 v1.4.9(`resolve_model_path`·`RULES_MODEL_PATHS`).
+
+## `risk_model_v1.4.9.json` — v1.4.9 (유명 예외 낱말을 유명 상표 등록부 기준으로), v1.4.10 의 원본 (2026-11-29)
+
+**2026-11-29 같은 날 PR #128 에서 서비스가 읽던 기본 모델이다**(`V149_MODEL_PATH` — 지금 기본은 위 v1.4.11). 아래 `risk_model_v1.4.8.json` 에서 판 이름(`version`)과
 설명(`meta.famous_tokens` — 유명 예외 낱말 파일 `shared/distinctiveness/famous_tokens.json` 의 판·sha256)만 다르다 — 계수·등급 기준·단독
 임계값·규칙 표시는 모두 v1.4.8 그대로다. 달라지는 것은 식별력 판정의 유명 브랜드 예외 낱말(옛 목록 257 → 유명 상표 등록부의 표기로 만든
 129)과, 유명 낱말이 판정 업종에서 보통명칭·기술적 표장이고 그 브랜드 업종과 겹치지 않으면 유명 예외를 쓰지 않는 규칙이다(식별력 설계

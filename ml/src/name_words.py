@@ -69,6 +69,7 @@ REASON_CATEGORIES: tuple[tuple[str, str], ...] = (
     ("6호 간단 표장", CATEGORY_SHORT),
     ("다수 등록", CATEGORY_COMMON),
     ("일반어", CATEGORY_COMMON),
+    ("회사 형태", CATEGORY_COMMON),  # 엔진 규칙 v1.4.11 company_forms(주식회사·Inc. …)
 )
 # 점수를 0.5 로 누르기만 하는 사유 — 낱말을 약하게 만들지 못해(0.5 는 θ 이상) 분류에 쓰지 않는다
 CAP_REASONS: tuple[str, ...] = ("3호 기술적 표장(상품 미상)", "3호 기술적 표장(류 미지정)")
@@ -77,7 +78,7 @@ STRONG_REASONS: tuple[str, ...] = ("유명 브랜드", "사람 검토 제외", "
 # 엔진이 내는 사유 코드 전부(긴 머리부터 — reason_code 가 앞에서부터 맞춘다)
 REASON_CODES: tuple[str, ...] = (
     "3호 기술적 표장(절대)", *CAP_REASONS, "3호 기술적 표장", "1호 보통명칭(전역)",
-    "1호 보통명칭", "4호 지명", "5호 흔한 성", "6호 간단 표장", "일반어", "다수 등록",
+    "1호 보통명칭", "4호 지명", "5호 흔한 성", "6호 간단 표장", "일반어", "다수 등록", "회사 형태",
     *STRONG_REASONS, "빈 토큰",
 )
 

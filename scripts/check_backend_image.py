@@ -22,7 +22,7 @@ from PIL import Image, ImageDraw, ImageFont
 def check_shared_assets() -> None:
     root = Path(__file__).resolve().parents[1]
     sys.path.insert(0, str(root / "ml"))
-    from src import famous_runtime, name_words
+    from src import famous_runtime, name_words, rules
     from src.axes import goods_map, x3_pieces
     from src.axes import x3_semantic as x3
     from src.axes.distinctiveness import load_distinctiveness
@@ -30,6 +30,7 @@ def check_shared_assets() -> None:
         V147_MODEL_PATH,
         V148_MODEL_PATH,
         V149_MODEL_PATH,
+        V1410_MODEL_PATH,
         famous_check_config,
         load_model,
         resolve_model_path,
@@ -48,7 +49,8 @@ def check_shared_assets() -> None:
         "model/risk_model_v1.4.7.json",  # 관념 점수 되돌리기(minilm)의 모델 — 유명 상표 확인 표시
         "model/risk_model_v1.4.8.json",  # 유명 예외 낱말 되돌리기(legacy)의 모델 — 관념 0.8665
         "model/risk_model_v1.4.9.json",  # 엔진 규칙 되돌리기(MARKLENS_RULES=v1.4.9)의 모델
-        "model/risk_model_v1.4.10.json",  # 서비스 기본 모델(2026-11-29 — 엔진 규칙 v1.4.10)
+        "model/risk_model_v1.4.10.json",  # 엔진 규칙 되돌리기(MARKLENS_RULES=v1.4.10)의 모델
+        "model/risk_model_v1.4.11.json",  # 서비스 기본 모델(2026-11-29 — 엔진 규칙 v1.4.11)
         "model/photo_direction_v1.json",  # 사진 질의 판정
         "distinctiveness/token_stats.json",
         "distinctiveness/descriptive_terms.json",
@@ -56,6 +58,8 @@ def check_shared_assets() -> None:
         "goods_map/goods_map.json.gz",
         "famous_brands.txt",  # 옛 유명 예외 낱말(되돌리기 legacy)
         "distinctiveness/famous_tokens.json",  # 유명 예외 낱말(v1.4.9 — 등록부 기준)
+        # 보통 낱말인 유명 낱말의 3호(엔진 규칙 v1.4.11 famous_common_terms)
+        "distinctiveness/descriptive_terms_added.json",
     ):
         path = root / "shared" / relative
         assert path.is_file() and path.stat().st_size > 0, f"Missing shared asset: {relative}"
@@ -67,8 +71,10 @@ def check_shared_assets() -> None:
             f"Missing famous-check file: {relative}")
     model = load_model()
     # 명시 값 — 기본 모델을 바꿀 때 이 검사도 의식적으로 같이 고치게 하는 가드
-    assert model["version"] == "risk_model_v1.4.10", model["version"]
-    assert model["meta"]["rules"]["rules"] == "v1.4.10"  # 엔진 규칙의 판(src.rules)
+    assert model["version"] == "risk_model_v1.4.11", model["version"]
+    assert model["meta"]["rules"]["rules"] == "v1.4.11"  # 엔진 규칙의 판(src.rules)
+    assert model["meta"]["rules"]["items"] == list(rules.ITEMS)
+    assert resolve_model_path(rules="v1.4.10") == V1410_MODEL_PATH
     assert resolve_model_path(rules="v1.4.9") == V149_MODEL_PATH
     # 관념 점수 v1.4.8(LaBSE + 이름 조각 비교) — 단독 규칙 기준값, 기준선 고정값, 되돌리기 설정의
     # 모델.
@@ -110,10 +116,15 @@ def check_shared_assets() -> None:
     assert distinct.token_score("커피", {"G0301"}) == 0.0
     # 엔진 규칙 v1.4.10 — 엔진의 채점은 유명 예외 낱말을 상품 접미어 분리로 쪼개지 않는다(기본
     # 적재·유명 상표 확인에 넘기는 모델은 예전처럼 나눈다)
-    engine_distinct = load_distinctiveness(famous_no_split=True)
+    engine_distinct = load_distinctiveness(engine=True)
     assert engine_distinct.split_goods_suffix("투썸플레이스") == "투썸플레이스"
     assert distinct.split_goods_suffix("투썸플레이스") == "투썸플 레이스"
     assert engine_distinct.without_no_split().split_goods_suffix("투썸플레이스") == "투썸플 레이스"
+    # 엔진 규칙 v1.4.11 — 식별력 정리 다섯은 엔진 모델에만(추가 3호 목록·판매업 명칭·유명 표기 조각)
+    assert engine_distinct.engine_items == frozenset(rules.ITEMS_V1411)
+    assert distinct.engine_items == frozenset() and engine_distinct.added_terms
+    assert engine_distinct.judge("주식회사").reasons == ("회사 형태",)
+    assert engine_distinct.pair_names("떡볶이 독도", "엽기떡볶이")[1] == "엽기 떡볶이"
     # 유명 상표 확인 — 서버 기동과 같은 적재(확정 파일·등록부·대표 로고 구분의 해시 대조, 업종 표)가
     # 이미지 안의 파일만으로 되고, 이름 판정이 돈다(로고는 DB 가 있어야 하므로 여기서는 보지 않는다)
     table = goods_map.load_goods_map()

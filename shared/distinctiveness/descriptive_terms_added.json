@@ -1,0 +1,235 @@
+{
+ "version": "descriptive_terms_added_v1",
+ "meta": {
+  "설명": "보통 낱말이 된 유명 낱말 12를 그 업종의 3호(기술적 표장)에 — 엔진 규칙 v1.4.11 항목 famous_common_terms 일 때만, 엔진의 채점·관념 캐시·학습 특징에서만 쓴다(기본 적재·유명 상표 확인은 안 씀). 낱말·업종·류는 식별력 설계 §11 표(2026-11-29 판단)와 C' 4절 가정(~/marklens-archive/descriptive-cap-20261129/gaps_plan.json)과 같다. 류 = 업종 세트의 지정상품 류 + 표에 적은 류. 원래 3호 목록에 있는 낱말(apple·bbq)은 적재 때 원래 류와 합친다. 종류는 3호 종류 목록에 맞춰 성질 → 품질·보통명칭 → 용도(콜라 항목과 같음)·지명 → 산지(절대)로 옮겼다(4절_종류).",
+  "approved": "2026-11-30 사람 결정 — C' 4절의 17 가운데 hyundai·eleven·toss·토스·compose 다섯을 빼고 나머지 12 를 승인(approved true). 승인을 거두려면 그 낱말의 approved 를 false 로(그래도 이 판에서는 적용 — descriptive_terms.json 과 같은 규칙)",
+  "made": "2026-11-29 fix/distinct-cleanup",
+  "뺀_낱말": [
+   "hyundai",
+   "eleven",
+   "toss",
+   "토스",
+   "compose"
+  ]
+ },
+ "terms": {
+  "apple": {
+   "kind": "원재료",
+   "absolute": false,
+   "classes": [
+    3,
+    5,
+    29,
+    30,
+    31,
+    32,
+    33,
+    35,
+    43
+   ],
+   "업종_세트": [
+    "cafe",
+    "bakery",
+    "health_food",
+    "cosmetics"
+   ],
+   "note": "사과 — 카페·빵집·건강식품·화장품의 원재료 표시(과일 31류)",
+   "approved": true
+  },
+  "애플": {
+   "kind": "원재료",
+   "absolute": false,
+   "classes": [
+    3,
+    5,
+    30,
+    31,
+    35,
+    43
+   ],
+   "업종_세트": [
+    "cafe",
+    "bakery",
+    "health_food",
+    "cosmetics"
+   ],
+   "note": "사과(apple 의 음역) — 카페·빵집·건강식품·화장품의 원재료 표시(과일 31류)",
+   "approved": true
+  },
+  "당근": {
+   "kind": "원재료",
+   "absolute": false,
+   "classes": [
+    5,
+    30,
+    31,
+    35,
+    39,
+    43
+   ],
+   "업종_세트": [
+    "cafe",
+    "bakery",
+    "health_food",
+    "korean_restaurant"
+   ],
+   "note": "채소 — 카페·빵집·건강식품·한식의 원재료 표시(채소 31류)",
+   "approved": true
+  },
+  "olive": {
+   "kind": "원재료",
+   "absolute": false,
+   "classes": [
+    3,
+    29,
+    30,
+    31,
+    35,
+    39,
+    43
+   ],
+   "업종_세트": [
+    "chicken",
+    "pizza",
+    "cosmetics",
+    "korean_restaurant"
+   ],
+   "note": "올리브·올리브유 — 치킨(올리브유로 튀김)·피자·화장품·한식의 원재료 표시(29·31류)",
+   "approved": true
+  },
+  "cola": {
+   "kind": "용도",
+   "absolute": false,
+   "classes": [
+    29,
+    30,
+    32,
+    35,
+    39,
+    43
+   ],
+   "업종_세트": [
+    "cafe",
+    "pizza",
+    "chicken",
+    "convenience"
+   ],
+   "note": "탄산음료(32류) — 카페·피자·치킨·편의점의 판매 상품(콜라 항목과 같은 종류)",
+   "approved": true,
+   "4절_종류": "보통명칭"
+  },
+  "카카오": {
+   "kind": "원재료",
+   "absolute": false,
+   "classes": [
+    5,
+    30,
+    35,
+    43
+   ],
+   "업종_세트": [
+    "cafe",
+    "bakery",
+    "health_food",
+    "convenience"
+   ],
+   "note": "카카오 콩 — 카페·빵집·건강식품·편의점의 원재료 표시(초콜릿·코코아 30류)",
+   "approved": true
+  },
+  "bbq": {
+   "kind": "용도",
+   "absolute": false,
+   "classes": [
+    29,
+    30,
+    35,
+    39,
+    43
+   ],
+   "업종_세트": [
+    "chicken",
+    "korean_restaurant",
+    "pub",
+    "pizza"
+   ],
+   "note": "바비큐 — 치킨·한식·주점·피자의 요리·조리 방법(원래 항목 류 35·43 에 합침)",
+   "approved": true
+  },
+  "자라": {
+   "kind": "원재료",
+   "absolute": false,
+   "classes": [
+    18,
+    31,
+    35,
+    39,
+    43,
+    44
+   ],
+   "업종_세트": [
+    "korean_restaurant",
+    "pet"
+   ],
+   "note": "동물 — 한식(자라 요리)의 원재료·반려동물(자라 판매)",
+   "approved": true
+  },
+  "메가": {
+   "kind": "수량",
+   "absolute": false,
+   "classes": [
+    30,
+    35,
+    39,
+    41,
+    43
+   ],
+   "업종_세트": [
+    "cafe",
+    "pizza",
+    "convenience",
+    "fitness"
+   ],
+   "note": "거대한·백만 — 카페·피자·편의점·피트니스의 크기·규모 표시",
+   "approved": true
+  },
+  "현대": {
+   "kind": "품질",
+   "absolute": false,
+   "classes": [
+    25,
+    35,
+    36,
+    37,
+    41,
+    42
+   ],
+   "업종_세트": [
+    "interior",
+    "clothing",
+    "realty",
+    "academy"
+   ],
+   "note": "현대식(modern) — 인테리어·의류·부동산·학원의 성질 표시",
+   "approved": true,
+   "4절_종류": "성질"
+  },
+  "amazon": {
+   "kind": "산지",
+   "absolute": true,
+   "classes": null,
+   "업종_세트": [],
+   "note": "현저한 지리적 명칭(강·밀림) — 업종 불문, 카페 원두 산지",
+   "approved": true,
+   "4절_종류": "지명"
+  },
+  "아마존": {
+   "kind": "산지",
+   "absolute": true,
+   "classes": null,
+   "업종_세트": [],
+   "note": "현저한 지리적 명칭(amazon 의 한글) — 업종 불문, 카페 원두 산지",
+   "approved": true,
+   "4절_종류": "지명"
+  }
+ }
+}
