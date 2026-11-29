@@ -495,6 +495,15 @@ def _warn_settings(model: dict) -> None:
             "계수 JSON %s 은 유명 예외 낱말 %s 의 판인데 설정은 %s — "
             "MARKLENS_RISK_MODEL·MARKLENS_FAMOUS_TOKENS 를 확인하세요",
             model.get("version"), rm.famous_tokens_of(model), config.FAMOUS_TOKENS)
+    if config.FAMOUS_TOKENS == "legacy" and config.RULES != "v1.4.9":
+        logger.warning(
+            "MARKLENS_RULES=%s 인데 유명 예외 낱말은 옛 목록(legacy)입니다 — 규칙의 판과 계수 "
+            "JSON %s 이 맞지 않습니다. 예전 판으로 되돌리려면 MARKLENS_RULES 를 비우거나 v1.4.9 로",
+            config.RULES, model.get("version"))
+    elif config.FAMOUS_TOKENS != "legacy" and rm.rules_of(model) != config.RULES:
+        logger.warning(
+            "계수 JSON %s 은 엔진 규칙 %s 의 판인데 설정은 %s — MARKLENS_RISK_MODEL·"
+            "MARKLENS_RULES 를 확인하세요", model.get("version"), rm.rules_of(model), config.RULES)
 
 
 def load_all() -> MultiState:
@@ -526,7 +535,9 @@ def load_all() -> MultiState:
         logger.exception("통합 검색 후보 캐시 실패")
     try:
         # 유명 예외 낱말의 판은 설정(MARKLENS_FAMOUS_TOKENS — registry 기본, legacy 되돌리기)
-        fresh.distinct = load_distinctiveness(with_goods=True, famous_tokens=config.FAMOUS_TOKENS)
+        # 엔진의 채점은 유명 예외 낱말을 접미어 분리로 쪼개지 않는다(v1.4.10 famous_no_split)
+        fresh.distinct = load_distinctiveness(with_goods=True, famous_tokens=config.FAMOUS_TOKENS,
+                                              famous_no_split=True)
     except Exception as exc:
         errors.append(f"식별력 모델: {type(exc).__name__}")
         logger.exception("식별력 모델 적재 실패 — multi_search 는 ModelNotReadyError")
@@ -534,7 +545,8 @@ def load_all() -> MultiState:
         # 계수 JSON — MARKLENS_RISK_MODEL 이 없으면 되돌리기 설정 조합의 모델(기본 v1.4.9, 유명 예외
         # 낱말 legacy 는 v1.4.8, 관념 점수 minilm 까지 함께면 v1.4.7)
         model = rm.load_model(rm.resolve_model_path(x3_scorer=config.X3_SCORER,
-                                                    famous_tokens=config.FAMOUS_TOKENS))
+                                                    famous_tokens=config.FAMOUS_TOKENS,
+                                                    rules=config.RULES))
         _warn_settings(model)
         precision = (model.get("meta") or {}).get("grade_precision")
         if not isinstance(precision, (int, float)):
@@ -602,7 +614,8 @@ def _load_famous(fresh: MultiState) -> fr.Runtime:
     started = time.perf_counter()
     model = fresh.model
     goods_map = gm.load_goods_map()
-    runtime = fr.load_runtime(rm.famous_check_config(model), dist=fresh.distinct,
+    # 유명 상표 확인(잠긴 판정 모듈)에는 v1.4.9 와 같은 분리를 쓰는 모델(접미어 분리 예외 없음)
+    runtime = fr.load_runtime(rm.famous_check_config(model), dist=fresh.distinct.without_no_split(),
                               goods_map=goods_map, presets=gm.load_business_presets(goods_map))
     by_appno = fresh.by_appno
     logos, stats = None, {}

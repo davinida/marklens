@@ -308,7 +308,7 @@ def test_api_passes_the_new_fields_through(client):
     body = response.json()
     assert body["famous"]["matches"][0]["brand"] == "스타벅스"
     assert body["overall"]["famous_floor"] is True and body["overall"]["grade"] == "위험"
-    assert body["meta"]["model_version"] == "risk_model_v1.4.9"
+    assert body["meta"]["model_version"] == "risk_model_v1.4.10"
 
 
 def test_search_log_has_no_query_text(client, caplog):
@@ -316,3 +316,12 @@ def test_search_log_has_no_query_text(client, caplog):
         engine.multi_search(name="스타벅스 비밀이름", top_k=3)
     assert "famous=checked" in caplog.text
     assert "스타벅스" not in caplog.text and "비밀이름" not in caplog.text
+
+
+def test_famous_check_gets_the_old_suffix_split(client):
+    """엔진의 채점은 유명 예외 낱말을 상품 접미어 분리로 쪼개지 않지만(v1.4.10 famous_no_split),
+    유명 상표 확인(잠긴 판정 모듈)에 넘기는 모델은 그 예외가 없는 사본 — v1.4.9 와 같은 분리."""
+    engine_distinct, famous_distinct = ms.state.distinct, ms.state.famous.dist
+    assert engine_distinct.no_split == engine_distinct.famous and engine_distinct.no_split
+    assert famous_distinct.no_split == frozenset()
+    assert famous_distinct.stats is engine_distinct.stats

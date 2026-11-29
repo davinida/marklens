@@ -1,6 +1,6 @@
 # MarkLens X3 관념 유사도 설계
 
-- 기준일: 2026-11-29 (**§8 서비스 관념 점수 v1.4.8 — LaBSE + 결함 둘 수정 + DB 이름 조각 비교, `ml/src/axes/x3_pieces.py`·시험 `ml/tests/test_x3_pieces.py`, 되돌리기 `MARKLENS_X3_SCORER=minilm`**; v1.1 2026-09-30, 심결례 벤치마크 §7-1 2026-10-08) · 구현: `ml/src/axes/x3_semantic.py` · 정규화 공유: `ml/src/axes/x1_phonetic.py` `normalize_name`(X1 v1.5) · 테스트: `ml/tests/test_x3_semantic.py`(A 불변식·B 게이트·C 벤치마크(실제 모델)·D 정규화/재보정) · 벤치마크·성능: `ml/scripts/x3_benchmark.py`
+- 기준일: 2026-11-29 (**§8-1 v1.4.10 — 영문명만 있는 표장도 관념 캐시에, 두 낱말 상한은 시험만** · **§8 서비스 관념 점수 v1.4.8 — LaBSE + 결함 둘 수정 + DB 이름 조각 비교, `ml/src/axes/x3_pieces.py`·시험 `ml/tests/test_x3_pieces.py`, 되돌리기 `MARKLENS_X3_SCORER=minilm`**; v1.1 2026-09-30, 심결례 벤치마크 §7-1 2026-10-08) · 구현: `ml/src/axes/x3_semantic.py` · 정규화 공유: `ml/src/axes/x1_phonetic.py` `normalize_name`(X1 v1.5) · 테스트: `ml/tests/test_x3_semantic.py`(A 불변식·B 게이트·C 벤치마크(실제 모델)·D 정규화/재보정) · 벤치마크·성능: `ml/scripts/x3_benchmark.py`
 - 규약(공통-2): `semantic_similarity(a, b, *, extra_generic=frozenset()) -> float` 0.0–1.0(높을수록 관념 유사), 순수 함수·대칭·결정적, 어떤 문자열에도 예외 없음. `has_meaning(name) -> bool` 은 X1 `has_pronunciation` 과 같은 결측 판정이다.
 - 의존성: `sentence-transformers` 6.1.0(transformers·scikit-learn·scipy 동반), `wordfreq` 3.1.1(MIT, 한국어는 표제어 직접 조회라 MeCab 불필요). 모델은 `MARKLENS_X3_MODEL` 로 교체, CI 는 `MARKLENS_FAKE_ML=1` 가짜 임베더.
 
@@ -137,8 +137,14 @@ LLM 라벨이 일치한 심결례 350쌍(이름 B = kipris 137·본문 128·OCR 
 - **시험**: `ml/tests/test_x3_pieces.py` — 조각 규칙·결함 수정·질의는 조각 내지 않음·2차 비교 스크립트와 같은 값(가짜 임베더)·`compute_pair_axes` 의 방식 전환, 실제 모델 단언은 새 분포(유사 쌍 최소 0.820·비유사 최대 0.417)에 맞춘 유사 ≥ 0.8·비유사 ≤ 0.45(서비스 기준값 아님). §4 의 0.6·0.35 는 되돌리기 방식(MiniLM) 시험으로 남긴다.
 - **한계**: ① 단독 규칙 기준은 무관한 질의 287개의 1% 문턱이라 사실상 질의 하나(3번째로 높은 값)가 정했고 구간이 0.795–0.933 으로 넓다. ② 번역어인데 LaBSE 점수가 낮은 쌍이 있다(고래/whale 0.672 — 하한·단독 규칙 아래라 관념으로는 오르지 않는다). ③ 결함 수정과 이름 전체 조각은 남은 낱말이 사전어가 아닌 이름끼리 흔한 낱말 하나로 점수가 높아질 수 있다(지어낸 이름 대조군 "Ember Coffee" ↔ "PAIK'S COFFEE" 0.889 — ember(zipf 2.97)·paik 이 사전어가 아니어서 'coffee' 가 든 이름 전체끼리 견줌). ④ 요청마다 DB 이름 758개를 매기는 비용(통합 모델 설계 §7-16 — 관념 풀 단계 중앙값 약 90ms). ⑤ 관념 계수는 0 그대로 — 새 점수로 다시 맞춘 값은 보고만(통합 모델 설계 §7-16, 12월 재학습에서 정함).
 
+### 8-1. v1.4.10 — 영문명만 있는 표장도 관념 비교에 · 두 낱말 상한은 시험만 (2026-11-29, `fix/model-leftovers`, 통합 모델 v1.4.10)
+
+- **영문명만 있는 표장(넣음 — 엔진 규칙 항목 `x3_english_names`)**: 관념 캐시(`semantic_search._labse_entries` — 관념 후보 풀·뜻 유사 목록)는 이름을 상표한글명으로만 정해, 한글명이 없고 영문명만 있는 DB 표장 46건이 관념 비교에 들어가지 못했다(엔진의 후보 이름은 한글명, 없으면 영문명 — `multi_search` 의 `title`). v1.4.10 부터 캐시의 이름도 그와 같게(한글명, 없으면 영문명) 정한다. 46건 가운데 뜻 게이트(§2 — 이름 전체에 사전어)를 지나는 25건이 들어가 캐시 758 → 783건(EVISU hair·Runners High club·Saturday LEISURE CLUB·HHH Salon·mommy care …), 21건은 사전어가 없는 지어낸 이름이라 한글명과 같은 규칙으로 빠진다(QUANTUMMDMS·MOFT·PERPLAY·jogak …). 들어간 표장을 이름으로 검색하면 뜻 유사 목록에 자기가 나온다(확인 3건). 캐시를 만든 때의 규칙 항목이 지금과 다르면 다시 만든다(`_fresh`). 확인 검색(지어낸 이름 대조군 200 × 4·인용상표·분쟁 쌍·시나리오·3차 기준용 묶음)에서 바뀐 것 0 — 이 질의들에는 그 25건이 닿지 않았다(통합 모델 설계 §7-18).
+- **두 낱말 상한(넣지 않음 — 시험한 항목 `x3_weak_pair`)**: §8 한계 ③("Ember Coffee" ↔ "PAIK'S COFFEE" 0.889 — 'coffee' 가 든 이름 전체끼리)을 막으려고, DB 쪽 글자(쌍의 글자·조각)가 낱말 둘이고 그 가운데 하나만 약한 낱말이면 그 점수가 약한 낱말을 뺀 나머지 낱말의 점수를 넘지 않게 해 보았다. Ember Coffee 는 0.811 로 단독 규칙(0.8665) 아래로 갔지만, 미리 정한 한도 — 3차 기준용 번역어·동의어 84쌍에서 단독 규칙이 켜지는 수가 3쌍 넘게 줄면 넣지 않는다 — 를 넘어(서비스 함수 37 → 31, 검색 38 → 32) 넣지 않았다. 꺼진 여섯 쌍: 안녕 달걀 ↔ HELLO EGG 0.887 → 0.512 · 내일 ↔ CU Tomorrow 0.873 → 0.307 · delicious health ↔ 맛있는 건강 본죽 0.977 → 0.782 · 검정 라벨 ↔ 크린토피아 BLACK LABEL 0.905 → 0.616 · equilibrium maker ↔ BALANCE MAKER 0.921 → 0.451 · electronic game ↔ ELECTRO GAME 0.930 → 0.857 — 번역어·동의어가 흔한 말까지 함께 옮긴 쌍이라, 약한 낱말을 빼면 남는 낱말 하나(달걀 ↔ hello 등)와의 점수로 내려간다. 그 밖의 9절 조건(대조군 −0.5%p·인용상표·'위험' 정밀도·시연 넷)은 지켰다. 패치는 보관만(`$CLAUDE_JOB_DIR/tmp/v1410/item2_x3_weak_pair.patch` — 저장소 밖), 코드는 v1.4.9 그대로.
+
 ## 9. 변경 이력
 
+- **v2.1 — 통합 모델 v1.4.10 (2026-11-29, §8-1)**: 관념 캐시의 이름을 엔진 후보의 이름과 같게(한글명, 없으면 영문명 — 영문명만 있는 25건이 더 들어가 758 → 783). 두 낱말 상한은 시험했지만 번역어·동의어 한도(3쌍)를 넘어 넣지 않음. 되돌리기 `MARKLENS_RULES=v1.4.9`.
 - **v2 — 서비스 관념 점수 v1.4.8 (2026-11-29, §8)**: LaBSE + 결함 둘 수정 + DB 이름 조각 비교(`x3_pieces`), 기준선 0.1753 고정, 단독 규칙 0.8665·하한 0.7552, 되돌리기 `MARKLENS_X3_SCORER=minilm`. `x3_semantic` 에 모델을 이름으로 지정하는 임베딩(`embedder_for`·`vectors`·`pin_vectors`·`baseline_for`)과 상수 `LABSE_MODEL`·`SCORER_*` 를 더함 — 라이브러리 기본(`DEFAULT_MODEL`·`semantic_similarity`)은 MiniLM 그대로라 학습 특징·비교 스크립트의 값은 바뀌지 않는다.
 
 - **v1.3 (2026-09-30, 게이트 구멍 2개·하한)**: 영문 토큰 3자 이상만 인정(`EN_MIN_LETTERS`), 한국어 1음절은 `KO_SINGLE_SYLLABLE_NOUNS`(62개)만 인정 — 유·재·T·e·LG 배제, 왕·별·달 유지. `MARKLENS_X3_MIN_SCORE` 0.5 → 0.55. DB 통과 595 → 515(고유 425 → 374), 서비스 캐시 6.4초. 테스트: ml 219(실제 모델), 백엔드 17.

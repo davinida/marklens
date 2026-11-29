@@ -29,6 +29,7 @@ def check_shared_assets() -> None:
     from src.model.risk_model import (
         V147_MODEL_PATH,
         V148_MODEL_PATH,
+        V149_MODEL_PATH,
         famous_check_config,
         load_model,
         resolve_model_path,
@@ -46,7 +47,8 @@ def check_shared_assets() -> None:
         "model/risk_model_v1.4.6.json",  # v1.4.7 의 원본(2026-11-24 — 업종 상한 goods_cap)
         "model/risk_model_v1.4.7.json",  # 관념 점수 되돌리기(minilm)의 모델 — 유명 상표 확인 표시
         "model/risk_model_v1.4.8.json",  # 유명 예외 낱말 되돌리기(legacy)의 모델 — 관념 0.8665
-        "model/risk_model_v1.4.9.json",  # 서비스 기본 모델(2026-11-29 — 유명 예외 낱말 등록부 기준)
+        "model/risk_model_v1.4.9.json",  # 엔진 규칙 되돌리기(MARKLENS_RULES=v1.4.9)의 모델
+        "model/risk_model_v1.4.10.json",  # 서비스 기본 모델(2026-11-29 — 엔진 규칙 v1.4.10)
         "model/photo_direction_v1.json",  # 사진 질의 판정
         "distinctiveness/token_stats.json",
         "distinctiveness/descriptive_terms.json",
@@ -65,7 +67,9 @@ def check_shared_assets() -> None:
             f"Missing famous-check file: {relative}")
     model = load_model()
     # 명시 값 — 기본 모델을 바꿀 때 이 검사도 의식적으로 같이 고치게 하는 가드
-    assert model["version"] == "risk_model_v1.4.9", model["version"]
+    assert model["version"] == "risk_model_v1.4.10", model["version"]
+    assert model["meta"]["rules"]["rules"] == "v1.4.10"  # 엔진 규칙의 판(src.rules)
+    assert resolve_model_path(rules="v1.4.9") == V149_MODEL_PATH
     # 관념 점수 v1.4.8(LaBSE + 이름 조각 비교) — 단독 규칙 기준값, 기준선 고정값, 되돌리기 설정의
     # 모델.
     # LaBSE 가중치는 이미지에 없다(첫 실행 때 HuggingFace 캐시로 — 약 1.9GB)
@@ -104,6 +108,12 @@ def check_shared_assets() -> None:
     assert distinct.judge("starbucks").reasons == famous_reason
     assert distinct.judge("스타벅스").reasons == famous_reason
     assert distinct.token_score("커피", {"G0301"}) == 0.0
+    # 엔진 규칙 v1.4.10 — 엔진의 채점은 유명 예외 낱말을 상품 접미어 분리로 쪼개지 않는다(기본
+    # 적재·유명 상표 확인에 넘기는 모델은 예전처럼 나눈다)
+    engine_distinct = load_distinctiveness(famous_no_split=True)
+    assert engine_distinct.split_goods_suffix("투썸플레이스") == "투썸플레이스"
+    assert distinct.split_goods_suffix("투썸플레이스") == "투썸플 레이스"
+    assert engine_distinct.without_no_split().split_goods_suffix("투썸플레이스") == "투썸플 레이스"
     # 유명 상표 확인 — 서버 기동과 같은 적재(확정 파일·등록부·대표 로고 구분의 해시 대조, 업종 표)가
     # 이미지 안의 파일만으로 되고, 이름 판정이 돈다(로고는 DB 가 있어야 하므로 여기서는 보지 않는다)
     table = goods_map.load_goods_map()

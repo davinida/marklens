@@ -36,6 +36,7 @@ import unicodedata
 from dataclasses import dataclass
 from typing import Iterable
 
+from .. import rules
 from . import x3_pieces
 from . import x3_semantic as x3
 from .distinctiveness import DEFAULT_WEAK_RUN_VERSION, Distinctiveness
@@ -157,7 +158,9 @@ def compute_pair_axes(
     generic = model.pair_generic(a, b, goods, weak_run_version=weak_run_version)
 
     x1_raw = phonetic_similarity(a, b, extra_generic=generic)
-    x2_raw = orthographic_similarity(a, b, extra_generic=generic, version=spelling_version)
+    # 짧은 낱말 규칙(v1.4.10 — ml/src/rules.py short_spelling, 되돌리기 MARKLENS_RULES=v1.4.9)
+    x2_raw = orthographic_similarity(a, b, extra_generic=generic, version=spelling_version,
+                                     short_near=rules.enabled("short_spelling"))
     pron_both = has_pronunciation(a) and has_pronunciation(b)
     spell_both = has_spelling(a) and has_spelling(b)
     if x3_enabled:

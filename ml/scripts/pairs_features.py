@@ -66,7 +66,7 @@ if str(ML_ROOT) not in sys.path:
 
 # x2_benchmark 가 torch → faiss 순서로 import 한다(ml/src/search.py 주석). 그 뒤에 축 함수.
 from scripts.x2_benchmark import mark_label  # noqa: E402
-from src import photo_mark  # noqa: E402
+from src import photo_mark, rules  # noqa: E402
 from src.axes import x3_semantic as x3  # noqa: E402
 from src.axes.distinctiveness import Distinctiveness, load_distinctiveness  # noqa: E402
 from src.axes.x1_phonetic import has_pronunciation, phonetic_similarity  # noqa: E402
@@ -286,12 +286,15 @@ def name_axes(name_a: str, name_b_: str, goods: frozenset[str], model: Distincti
         return out
     gated, raw = x3_scores(name_a, name_b_)
     generic = model.pair_generic(name_a, name_b_, goods or None, weak_run_version=WEAK_RUN_VERSION)
+    short_near = rules.enabled("short_spelling")
     out.update({
         "x1": _fmt(phonetic_similarity(name_a, name_b_)),
-        "x2_text": _fmt(orthographic_similarity(name_a, name_b_)),
+        # 짧은 낱말 규칙(v1.4.10 — 서비스 pair_axes 와 같게, 되돌리기 MARKLENS_RULES=v1.4.9)
+        "x2_text": _fmt(orthographic_similarity(name_a, name_b_, short_near=short_near)),
         "x3": _fmt(gated), "x3_raw": _fmt(raw),
         "x1_d": _fmt(phonetic_similarity(name_a, name_b_, extra_generic=generic)),
-        "x2_text_d": _fmt(orthographic_similarity(name_a, name_b_, extra_generic=generic)),
+        "x2_text_d": _fmt(orthographic_similarity(name_a, name_b_, extra_generic=generic,
+                                                  short_near=short_near)),
         "x2_text_v2": _fmt(orthographic_similarity(name_a, name_b_, version=2)),
         "x2_text_d_v2": _fmt(orthographic_similarity(name_a, name_b_, extra_generic=generic,
                                                      version=2)),
@@ -347,7 +350,7 @@ def build_features(label_rows: list[dict], image_rows: list[dict], *,
                    rounds: dict[str, str] | None = None, photo_embeddings=None,
                    augmented: set[str] | None = None) -> list[dict]:
     """photo_embeddings(상대 경로 목록) → {경로: CLIP 벡터} 가 있으면 사진A·사진B 를 채운다."""
-    model = model or load_distinctiveness()
+    model = model or load_distinctiveness(famous_no_split=True)  # 엔진의 채점과 같게(v1.4.10)
     by_key, by_case = image_index(image_rows)
     targets = target_rows(label_rows)
     matched = [find_image_row(row, by_key, by_case) for row in targets]
@@ -762,7 +765,7 @@ def refresh_easy(easy_path: Path, features_path: Path, labels_path: Path,
                  image_pairs_path: Path, metadata_path: Path, *,
                  model: Distinctiveness | None = None, providers=None) -> dict:
     """pairs_features_easy.csv 를 제자리에서 다시 계산한다(쌍 목록·이미지 축 유지)."""
-    model = model or load_distinctiveness()
+    model = model or load_distinctiveness(famous_no_split=True)  # 엔진의 채점과 같게(v1.4.10)
     easy_rows = read_csv(easy_path)
     features = read_csv(features_path)
     label_rows = read_csv(labels_path)
@@ -851,7 +854,7 @@ def run(labels_path: Path, image_pairs_path: Path, out_path: Path, *,
         metadata_path: Path = DEFAULT_METADATA, seed: int = 0, easy_images=None) -> dict:
     """easy_images = (trial_embeddings, db_embeddings) 가 있으면 사진A·사진B(심결 추출 이미지의 사진
     판정)와 쉬운 음성 이미지 축을 채운다. 없으면 사진 열은 빈 칸."""
-    model = model or load_distinctiveness()
+    model = model or load_distinctiveness(famous_no_split=True)  # 엔진의 채점과 같게(v1.4.10)
     label_rows = read_csv(labels_path)
     image_rows = read_csv(image_pairs_path) if Path(image_pairs_path).exists() else []
     queue_path = Path(labels_path).with_name(DEFAULT_QUEUE_NAME)

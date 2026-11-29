@@ -14,6 +14,7 @@ import DescriptiveNotice from "@/components/DescriptiveNotice";
 import FamousBanner, {
   FAMOUS_LEVEL_DESCRIPTIVE,
   famousBannerLevel,
+  famousDescriptiveConfusionLine,
   famousBannerState,
   famousFloorReason,
 } from "@/components/FamousBanner";
@@ -742,7 +743,9 @@ export default function ResultViewV2({
   const overallHeadingId = useId();
   // 처음 보이는 범위 밖의 "업종은 다르지만 표장이 닮은 상표"(§4-8) — 없으면 칸을 만들지 않는다
   const moreCrossGoods = crossGoodsMore(result);
-  const famousBanner = <FamousBanner famous={result.famous} />;
+  const famousBanner = (
+    <FamousBanner famous={result.famous} confusionLine={famousDescriptiveConfusionLine(result)} />
+  );
   // "결합-문자요부"·"결합-도형요부" 는 사용자에게는 "결합"으로 보여 주고, 고치기 버튼도 그 기준으로 제외한다.
   const displayType = overall.query_type.type.startsWith("결합") ? "결합" : overall.query_type.type;
 

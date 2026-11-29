@@ -31,6 +31,13 @@ X1 호칭과의 차이 — 재는 것이 다르다
 버린다. **요부 토큰이 여러 개일 때 공통 토큰 하나만 같아도 1.0 이 된다**(GATE HELLO / GATE WORLD,
 BLUE BOTTLE / BLUE HANDS — 둘 다 요부인데 하나만 같다) — v2 가 고친다.
 
+짧은 낱말 규칙(2026-11-29, `short_near` 인자 — 기본 꺼짐, 통합 모델 v1.4.10 의 서비스·학습 특징이
+켠다, ml/src/rules.py short_spelling): v1 의 낱말 비교에서, 낱말이 둘 이상인 이름의 짧은 낱말(한글
+2음절 이하·로마자와 숫자 4자 이하)이 상대 후보와 한 글자만 다르면(글자 단위 편집거리 1) 그 짝은
+쓰지 않는다 — "둥근 별빛" 의 "둥근" 과 "당근" (0.833)처럼 짧은 낱말 하나가 한 글자 다르게 닮은
+것만으로 철자 단독 규칙(0.75)이 켜지지 않게. 글자 그대로 같으면 그대로 1.0, 낱말이 하나뿐인
+이름끼리는 그대로(둥근 / 당근 0.833). 양쪽에 똑같이 적용해 대칭이다.
+
 버전(2026-11-20, `version` 인자 — 기본 1, 통합 모델 JSON 이 요구하는 버전으로 계산한다)
     v1  위의 방법(전체 문자열 + 토큰 후보의 최댓값). 통합 모델 v1.3·v1.4 의 입력.
     v2  같은 토큰(정규화 + `extra_generic` 제거 뒤 — 식별력 필터가 넘긴 약한 토큰을 뺀 요부
@@ -63,6 +70,8 @@ __all__ = ["orthographic_similarity", "has_spelling", "spelling_candidates", "sp
 # 분리관찰 상한 — X1 MAX_TOKENS_FOR_SPLIT 과 같다(4토큰 이상 슬로건형은 전체관찰). v1 만 쓴다.
 MAX_TOKENS_FOR_SPLIT = 3
 MIN_TOKEN_CHARS = 2
+SHORT_HANGUL_SYLLABLES = 2  # 짧은 낱말 규칙 — 한글은 2음절 이하
+SHORT_OTHER_CHARS = 4  # 로마자·숫자는 4자 이하
 SPELLING_VERSIONS = (1, 2)
 DEFAULT_SPELLING_VERSION = 1  # 기본값 — v1.3·v1.4 통합 모델과 지금 서비스의 정의
 LATEST_SPELLING_VERSION = 2
@@ -219,9 +228,41 @@ def has_spelling(name: str, *, extra_generic: frozenset[str] = frozenset()) -> b
     return bool(normalize_name(_as_text(name), extra_generic=frozenset(extra_generic)))
 
 
+def _is_short(token: str) -> bool:
+    """짧은 낱말 — 한글이 들면 음절 수 ≤ 2, 아니면 글자 수 ≤ 4."""
+    if any(_is_syllable(ch) for ch in token):
+        return len(token) <= SHORT_HANGUL_SYLLABLES
+    return len(token) <= SHORT_OTHER_CHARS
+
+
+def _char_distance(a: str, b: str) -> int:
+    """글자(한글 음절·로마자 한 자) 단위 편집거리."""
+    return _levenshtein(a, b)
+
+
+def _v1_candidates(name: str, extra_generic: frozenset[str]) -> list[tuple[str, str, bool]]:
+    """(비교 키, 원래 글자, 짧은 낱말 규칙이 걸리는 낱말 후보인가) — spelling_candidates 와 같은
+    후보·순서(중복 키는 처음 것만)."""
+    tokens = normalize_name(_as_text(name), extra_generic=frozenset(extra_generic))
+    if not tokens:
+        return []
+    raw = [("".join(tokens), False)]
+    if len(tokens) <= MAX_TOKENS_FOR_SPLIT:
+        raw += [(token, len(tokens) >= 2 and _is_short(token)) for token in tokens
+                if len(token) >= MIN_TOKEN_CHARS]
+    out: list[tuple[str, str, bool]] = []
+    seen: set[str] = set()
+    for text, restricted in raw:
+        key = decompose_jamo(text)
+        if key and key not in seen:
+            seen.add(key)
+            out.append((key, text, restricted))
+    return out
+
+
 def orthographic_similarity(
     name_a: str, name_b: str, *, extra_generic: frozenset[str] = frozenset(),
-    version: int = DEFAULT_SPELLING_VERSION,
+    version: int = DEFAULT_SPELLING_VERSION, short_near: bool = False,
 ) -> float:
     """문자 외관(철자) 유사도. 0.0~1.0, 높을수록 유사. 대칭·결정적이며 어떤 문자열에도 예외 없이
     반환.
@@ -236,6 +277,8 @@ def orthographic_similarity(
         extra_generic: 양쪽에 공통으로 적용할 상품 의존 보통명칭 집합(X1 과 같은 의미·매칭).
         version: 철자 정의 버전(SPELLING_VERSIONS). 기본 1 — 통합 모델 JSON 의 `axis_versions`
             가 요구하는 버전을 넘긴다. 모르는 버전이면 ValueError.
+        short_near: v1 의 짧은 낱말 규칙(모듈 설명) — 낱말이 둘 이상인 이름의 짧은 낱말이 상대
+            후보와 한 글자만 다른 짝은 쓰지 않는다. 기본 꺼짐.
     """
     if version not in SPELLING_VERSIONS:
         raise ValueError(f"x2_ortho: 철자 버전은 {SPELLING_VERSIONS} 중 하나여야 합니다: "
@@ -247,13 +290,15 @@ def orthographic_similarity(
         if not keys_a or not keys_b:
             return 0.0
         return _orthographic_v2(keys_a, keys_b)
-    keys_a = spelling_candidates(_as_text(name_a), extra_generic=generic)
-    keys_b = spelling_candidates(_as_text(name_b), extra_generic=generic)
-    if not keys_a or not keys_b:
+    cands_a = _v1_candidates(_as_text(name_a), generic)
+    cands_b = _v1_candidates(_as_text(name_b), generic)
+    if not cands_a or not cands_b:
         return 0.0
     best = 0.0
-    for key_a in keys_a:
-        for key_b in keys_b:
+    for key_a, text_a, short_a in cands_a:
+        for key_b, text_b, short_b in cands_b:
+            if short_near and (short_a or short_b) and _char_distance(text_a, text_b) == 1:
+                continue  # 짧은 낱말 하나가 한 글자만 다르게 닮음 — 쓰지 않는다
             score = _similarity(key_a, key_b)
             if score > best:
                 best = score

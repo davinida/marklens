@@ -3,7 +3,12 @@
 import { useId, useState } from "react";
 import { AlertCircle, AlertTriangle, Info, type LucideIcon } from "lucide-react";
 import { imageUrl } from "@/lib/api";
-import type { SearchV2Famous, SearchV2FamousMatch, SearchV2Grade } from "@/lib/contracts";
+import type {
+  SearchV2Famous,
+  SearchV2FamousMatch,
+  SearchV2Grade,
+  SearchV2Response,
+} from "@/lib/contracts";
 import type { FamousBannerState } from "@/lib/descriptiveNotice";
 import { josaEunNeun, josaIGa, josaWaGwa } from "@/lib/josa";
 
@@ -144,6 +149,25 @@ export function famousBannerLevel(famous: SearchV2Famous | undefined): string | 
 
 export const FAMOUS_LEVEL_DESCRIPTIVE = LEVEL_DESCRIPTIVE;
 
+// "설명적 사용" 안내에 더하는 한 줄(v1.4.10, 통합 모델 설계 §7-18 5절)이 붙는 전체 등급
+const CONFUSION_GRADES: ReadonlySet<string> = new Set(["검토 권장", "위험"]);
+
+/** "설명적 사용" 안내에 더하는 한 줄 — 배너가 설명적 사용으로 뜨고, 전체 등급이 검토 권장 이상이고, 그
+ *  등급을 정한 후보(목록 맨 앞 — 등급 순으로 줄 서 있다, 유명 상표 바닥이 정한 등급은 아님)가 같은
+ *  브랜드의 표장일 때만. 문장은 화면에서 만든다(응답 필드·판정은 그대로). 브랜드 뒤 조사는 받침에 맞춘다. */
+export function famousDescriptiveConfusionLine(
+  result: Pick<SearchV2Response, "famous" | "overall" | "candidates">,
+): string | null {
+  if (famousBannerLevel(result.famous) !== LEVEL_DESCRIPTIVE) return null;
+  const match = result.famous?.matches[0];
+  const grade = result.overall.grade;
+  if (!match || !grade || !CONFUSION_GRADES.has(grade)) return null;
+  if (result.overall.famous_floor === true) return null;
+  const first = result.candidates[0];
+  if (!first || first.risk.grade !== grade || first.famous_brand !== match.brand) return null;
+  return `설명하는 말로 쓴 것이라도 같은 업종에 유명 상표 '${match.brand}'${josaIGa(match.brand)} 있어 혼동될 수 있어요.`;
+}
+
 /** 이 배너가 설명적 이름 안내에 주는 영향(계약 v2 §4-7) — 강함·약함 배너가 없으면(없거나 "설명적
  *  사용" 안내) "none", 배너가 이름 쪽의 강한 일치로 떴으면 "name-strong"(설명적 이름 안내를 그리지
  *  않는다), 그 밖의 강함·약함 배너(약한 일치·로고로만 강한 일치)는 "banner"(큰 안내 대신 작은 안내).
@@ -194,7 +218,14 @@ function FamousLogos({
   );
 }
 
-export default function FamousBanner({ famous }: { famous: SearchV2Famous | undefined }) {
+export default function FamousBanner({
+  famous,
+  confusionLine = null,
+}: {
+  famous: SearchV2Famous | undefined;
+  /** "설명적 사용" 안내에 더하는 한 줄(famousDescriptiveConfusionLine) — 없으면 그리지 않는다 */
+  confusionLine?: string | null;
+}) {
   const headingId = useId();
   if (!famous) return null;
 
@@ -245,6 +276,14 @@ export default function FamousBanner({ famous }: { famous: SearchV2Famous | unde
             </span>
           </p>
           <p className="mt-2 break-words text-[12.5px] leading-relaxed text-ink">{text.body}</p>
+          {confusionLine && first.level === LEVEL_DESCRIPTIVE && (
+            <p
+              data-testid="famous-confusion"
+              className="mt-1.5 break-words text-[12.5px] font-semibold leading-relaxed text-ink"
+            >
+              {confusionLine}
+            </p>
+          )}
           {secondLine && (
             <p
               data-testid="famous-second"

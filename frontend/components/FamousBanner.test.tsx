@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { famousDescriptiveConfusionLine } from "@/components/FamousBanner";
 import ResultViewV2 from "@/components/ResultViewV2";
 import {
   SearchV2ResponseSchema,
@@ -421,5 +422,76 @@ describe("후보 카드 — 유명 상표 표장", () => {
     expect(screen.getByText("유명 상표 · 스타벅스")).toBeVisible();
     // 카드 머리(펼치기 버튼) 안의 보조 표시
     expect(screen.getByRole("button", { name: /유명 상표 · 스타벅스/ })).toContainElement(badges[0]);
+  });
+});
+
+describe("설명적 사용 안내 — 같은 브랜드 표장이 전체 등급을 정한 경우의 한 줄(v1.4.10)", () => {
+  const LINE = "설명하는 말로 쓴 것이라도 같은 업종에 유명 상표 'BBQ'가 있어 혼동될 수 있어요.";
+  const descriptive = (brand = "BBQ") =>
+    famousMatch({ brand, level: "설명적 사용", notation: brand, matched_text: brand, floor: null });
+
+  /** 텍사스 BBQ + 식당(한식)의 꼴 — 설명적 사용 배너, 전체 등급, 맨 앞 후보(그 등급)의 브랜드. */
+  function texasBbq(
+    grade: "안전" | "주의" | "검토 권장" | "위험",
+    candidateBrand: string | undefined,
+    options: { brand?: string; famousFloor?: boolean; firstGrade?: string } = {},
+  ): SearchV2Response {
+    const result = withFamous([descriptive(options.brand)]);
+    result.overall = { ...result.overall, grade, prob: 0.6, pattern: "x4" };
+    if (options.famousFloor !== undefined) result.overall.famous_floor = options.famousFloor;
+    const first = result.candidates[0];
+    first.risk = { ...first.risk, grade: (options.firstGrade ?? grade) as typeof first.risk.grade };
+    if (candidateBrand !== undefined) first.famous_brand = candidateBrand;
+    return result;
+  }
+
+  it.each(["위험", "검토 권장"] as const)("전체 등급 %s · 맨 앞 후보가 같은 브랜드 → 배너 본문 아래 한 줄(글자 그대로)", (grade) => {
+    const result = texasBbq(grade, "BBQ");
+    expect(famousDescriptiveConfusionLine(result)).toBe(LINE);
+    renderResult(result);
+    const banner = screen.getByTestId("famous-banner");
+    expect(banner).toHaveAttribute("data-level", "설명적 사용");
+    expect(within(banner).getByTestId("famous-confusion")).toHaveTextContent(LINE);
+    expect(within(banner).getByText(LINE)).toBeVisible();
+    // 본문은 그대로
+    expect(within(banner).getByText(BODY_DESCRIPTIVE)).toBeVisible();
+  });
+
+  it.each([
+    ["전체 등급 주의", texasBbq("주의", "BBQ")],
+    ["전체 등급 안전", texasBbq("안전", "BBQ")],
+    ["맨 앞 후보가 다른 브랜드", texasBbq("위험", "교촌치킨")],
+    ["맨 앞 후보가 유명 상표 표장이 아님", texasBbq("위험", undefined)],
+    ["유명 상표 바닥이 정한 등급", texasBbq("위험", "BBQ", { famousFloor: true })],
+    ["맨 앞 후보의 등급이 전체 등급과 다름", texasBbq("위험", "BBQ", { firstGrade: "검토 권장" })],
+  ])("%s → 한 줄 없음", (_label, result) => {
+    expect(famousDescriptiveConfusionLine(result)).toBeNull();
+    renderResult(result);
+    expect(screen.getByTestId("famous-banner")).toHaveAttribute("data-level", "설명적 사용");
+    expect(screen.queryByTestId("famous-confusion")).toBeNull();
+  });
+
+  it("배너가 설명적 사용이 아니면(강함·약함) 같은 브랜드 후보가 위험이어도 한 줄 없음", () => {
+    for (const level of ["강함", "약함"] as const) {
+      const result = namedDanger(withFamous([famousMatch({ brand: "BBQ", level, notation: "BBQ" })]));
+      result.candidates[0].risk = { ...result.candidates[0].risk, grade: "위험" };
+      result.candidates[0].famous_brand = "BBQ";
+      expect(famousDescriptiveConfusionLine(result)).toBeNull();
+    }
+  });
+
+  it("브랜드 뒤 조사는 받침에 맞춘다", () => {
+    const result = texasBbq("위험", "삼성", { brand: "삼성" });
+    expect(famousDescriptiveConfusionLine(result)).toBe(
+      "설명하는 말로 쓴 것이라도 같은 업종에 유명 상표 '삼성'이 있어 혼동될 수 있어요.",
+    );
+  });
+
+  it("유명 상표 확인이 없거나 확인하지 못한 응답에서는 한 줄 없음", () => {
+    const none = structuredClone(BASE);
+    expect(famousDescriptiveConfusionLine(none)).toBeNull();
+    const unavailable = texasBbq("위험", "BBQ");
+    unavailable.famous = { ...unavailable.famous!, status: "unavailable" };
+    expect(famousDescriptiveConfusionLine(unavailable)).toBeNull();
   });
 });
