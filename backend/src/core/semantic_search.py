@@ -41,6 +41,7 @@ from . import config, engine, paths
 if str(paths.ML_ROOT) not in sys.path:
     sys.path.insert(0, str(paths.ML_ROOT))
 
+from src import rules  # noqa: E402
 from src.axes import x3_pieces  # noqa: E402
 from src.axes import x3_semantic as x3  # noqa: E402
 from src.axes.distinctiveness import (  # noqa: E402
@@ -90,6 +91,7 @@ class SemanticState:
     model: str = ""
     load_ms: float = 0.0
     scorer: str = ""  # 캐시를 만든 관념 점수 방식(labse·minilm)
+    rules_items: frozenset[str] = frozenset()  # 캐시를 만든 때 켜진 규칙 항목(ml/src/rules.py)
     pinned: int = 0  # labse: 미리 임베딩해 고정해 둔 글자 수
 
 
@@ -153,15 +155,19 @@ def reset() -> None:
 
 def _distinct():
     """식별력 모델 — 엔진(multi_search)과 같은 함수·인자(프로세스 캐시라 같은 객체)."""
-    return load_distinctiveness(with_goods=True, famous_tokens=config.FAMOUS_TOKENS)
+    return load_distinctiveness(with_goods=True, famous_tokens=config.FAMOUS_TOKENS,
+                                famous_no_split=True)
 
 
 def _labse_entries(records: list[dict]) -> tuple[list[SemanticEntry], int, list[str]]:
     """labse 캐시 — (항목, 뜻 없어 뺀 수, 미리 임베딩할 글자). 이름은 엔진 후보의 이름과 같이
-    다듬고(상표한글명 → clean_name → 상품 접미어 분리) 그 이름에 뜻이 있는 레코드만 담는다."""
+    다듬고(상표한글명 → clean_name → 상품 접미어 분리) 그 이름에 뜻이 있는 레코드만 담는다.
+    v1.4.10(ml/src/rules.py x3_english_names)부터 한글명이 없으면 영문명 — 엔진 후보의 이름과
+    같다."""
     from .multi_search import valid_goods  # 엔진과 같은 유사군 정리(순환 import 를 피해 여기서)
 
     distinct = _distinct()
+    english_names = rules.enabled("x3_english_names")
     entries: list[SemanticEntry] = []
     excluded = 0
     texts: list[str] = []
@@ -170,6 +176,8 @@ def _labse_entries(records: list[dict]) -> tuple[list[SemanticEntry], int, list[
         if not application_number:
             continue
         name = str(record.get("상표한글명") or "").strip()
+        if not name and english_names:  # 엔진 후보의 이름(한글명, 없으면 영문명)과 같게
+            name = str(record.get("상표영문명") or "").strip()
         split = distinct.split_goods_suffix(clean_name(name)) if name else ""
         if not split or not x3.has_meaning(split):
             excluded += 1
@@ -290,6 +298,7 @@ def _load_labse() -> SemanticState:
     state.model = model
     state.load_ms = (time.perf_counter() - started) * 1000
     state.scorer = x3.SCORER_LABSE
+    state.rules_items = rules.active_items()
     state.pinned = pinned
     logger.info(
         "X3 관념 캐시 준비: %d건 (관념 없음 %d건 제외, 모델 %s · 이름 조각 비교 — 글자 %d개, "
@@ -307,7 +316,8 @@ def _load_labse() -> SemanticState:
 def _fresh() -> bool:
     """캐시가 지금 게시·지금 관념 점수 방식의 것인가."""
     return (state.ready and state.load_token == engine.state.load_token
-            and state.scorer == config.X3_SCORER)
+            and state.scorer == config.X3_SCORER
+            and (state.scorer != x3.SCORER_LABSE or state.rules_items == rules.active_items()))
 
 
 def _ensure_fresh() -> None:

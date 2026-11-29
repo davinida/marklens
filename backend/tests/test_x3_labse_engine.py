@@ -1,7 +1,8 @@
 """관념 점수 v1.4.8(설정 MARKLENS_X3_SCORER — 기본 labse, 되돌리기 minilm)의 엔진 연결 — FAKE_ML.
 
-- 설정: 방식에 따라 관념 하한 기본값(0.7552·0.55)과 계수 JSON 이 정해진다(유명 예외 낱말 설정과
-  함께 — 기본 v1.4.9, MARKLENS_FAMOUS_TOKENS=legacy 는 v1.4.8, minilm 이면 v1.4.7).
+- 설정: 방식에 따라 관념 하한 기본값(0.7552·0.55)과 계수 JSON 이 정해진다(유명 예외 낱말·엔진
+  규칙의 판 설정과 함께 — 기본 v1.4.10, MARKLENS_RULES=v1.4.9 는 v1.4.9,
+  MARKLENS_FAMOUS_TOKENS=legacy 는 v1.4.8, minilm 이면 v1.4.7).
 - 관념 후보 풀·뜻 유사 목록의 점수 = 후보의 관념 값(compute_pair_axes(..., x3_scorer="labse")) —
   쌍의 약한 낱말은 질의 업종 ∪ 후보 업종.
 - 후보 순서 원칙: 카드 등급이 높은 후보가 낮은 후보보다 아래에 오지 않고, 같은 카드 등급 안에서는
@@ -41,10 +42,10 @@ def _settings(**env: str) -> list[str]:
     code = ("from backend.src.core import config; from src.model import risk_model as rm; "
             "print(config.X3_SCORER, config.X3_MIN_SCORE, "
             "rm.resolve_model_path(x3_scorer=config.X3_SCORER, "
-            "famous_tokens=config.FAMOUS_TOKENS).name)")
+            "famous_tokens=config.FAMOUS_TOKENS, rules=config.RULES).name)")
     clean = {key: value for key, value in os.environ.items()
              if key not in ("MARKLENS_X3_SCORER", "MARKLENS_X3_MIN_SCORE", "MARKLENS_RISK_MODEL",
-                            "MARKLENS_FAMOUS_TOKENS")}
+                            "MARKLENS_FAMOUS_TOKENS", "MARKLENS_RULES", "MARKLENS_RULES_ITEMS")}
     result = subprocess.run(
         [sys.executable, "-c", f"import sys; sys.path.insert(0, 'ml'); {code}"],
         cwd=REPO_ROOT, env={**clean, **env}, capture_output=True, text=True, check=True)
@@ -52,7 +53,9 @@ def _settings(**env: str) -> list[str]:
 
 
 def test_settings_follow_the_scorer():
-    assert _settings() == ["labse", "0.7552", "risk_model_v1.4.9.json"]
+    assert _settings() == ["labse", "0.7552", "risk_model_v1.4.10.json"]
+    assert _settings(MARKLENS_RULES="v1.4.9") == ["labse", "0.7552", "risk_model_v1.4.9.json"]
+    assert _settings(MARKLENS_RULES=" V1.4.10 ") == ["labse", "0.7552", "risk_model_v1.4.10.json"]
     assert _settings(MARKLENS_FAMOUS_TOKENS="legacy") == ["labse", "0.7552",
                                                          "risk_model_v1.4.8.json"]
     assert _settings(MARKLENS_X3_SCORER="minilm", MARKLENS_FAMOUS_TOKENS="legacy") == [
@@ -60,9 +63,49 @@ def test_settings_follow_the_scorer():
     assert _settings(MARKLENS_X3_SCORER="minilm") == ["minilm", "0.55", "risk_model_v1.4.7.json"]
     assert _settings(MARKLENS_X3_SCORER="MiniLM", MARKLENS_X3_MIN_SCORE="0.6") == [
         "minilm", "0.6", "risk_model_v1.4.7.json"]
-    assert _settings(MARKLENS_X3_MIN_SCORE="") == ["labse", "0.7552", "risk_model_v1.4.9.json"]
+    assert _settings(MARKLENS_X3_MIN_SCORE="") == ["labse", "0.7552", "risk_model_v1.4.10.json"]
     assert _settings(MARKLENS_RISK_MODEL=str(REPO_ROOT / "shared/model/risk_model_v1.4.6.json"),
                      MARKLENS_X3_SCORER="minilm")[2] == "risk_model_v1.4.6.json"
+
+
+def test_labse_cache_takes_the_english_name_without_a_korean_name(ready, monkeypatch):
+    """관념 캐시의 이름 = 엔진 후보의 이름(한글명, 없으면 영문명) — v1.4.10 x3_english_names.
+    되돌리기(v1.4.9)는 예전처럼 한글명만."""
+    records = [{"출원번호": "X1", "상표한글명": "", "상표영문명": "BLUE OCEAN"},
+               {"출원번호": "X2", "상표한글명": "바다", "상표영문명": "SEA"},
+               {"출원번호": "X3", "상표한글명": "", "상표영문명": "QZXV"}]
+    monkeypatch.delenv("MARKLENS_RULES_ITEMS", raising=False)
+    monkeypatch.setenv("MARKLENS_RULES", "v1.4.10")
+    entries, excluded, _ = semantic_search._labse_entries(records)
+    assert [(e.application_number, e.name) for e in entries] == [("X1", "BLUE OCEAN"),
+                                                                 ("X2", "바다")]
+    assert excluded == 1  # 뜻 없는 영문명은 예전처럼 뺀다
+    monkeypatch.setenv("MARKLENS_RULES", "v1.4.9")
+    entries, excluded, _ = semantic_search._labse_entries(records)
+    assert [e.application_number for e in entries] == ["X2"] and excluded == 2
+
+
+def test_labse_cache_is_rebuilt_when_the_rules_change(monkeypatch):
+    """캐시를 만든 때의 규칙 항목이 지금과 다르면 _fresh 가 거짓 — 다시 만든다."""
+    from src import rules
+
+    monkeypatch.delenv("MARKLENS_RULES_ITEMS", raising=False)
+    monkeypatch.setattr(config, "X3_SCORER", "labse")
+    for key, value in (("ready", True), ("load_token", engine.state.load_token),
+                       ("scorer", "labse"), ("rules_items", frozenset(rules.ITEMS))):
+        monkeypatch.setattr(semantic_search.state, key, value)
+    monkeypatch.setenv("MARKLENS_RULES", "v1.4.10")
+    assert semantic_search._fresh()
+    monkeypatch.setenv("MARKLENS_RULES", "v1.4.9")
+    assert not semantic_search._fresh()
+
+
+def test_bad_rules_stops_startup():
+    clean = {key: value for key, value in os.environ.items() if key != "MARKLENS_RULES"}
+    result = subprocess.run(
+        [sys.executable, "-c", "from backend.src.core import config"], cwd=REPO_ROOT,
+        env={**clean, "MARKLENS_RULES": "v1.5"}, capture_output=True, text=True)
+    assert result.returncode != 0 and "MARKLENS_RULES" in result.stderr
 
 
 def test_bad_scorer_stops_startup():
@@ -167,22 +210,26 @@ def test_semantic_cache_follows_the_scorer(ready, monkeypatch):
 
 
 def test_startup_warns_when_only_the_meaning_scorer_is_rolled_back(monkeypatch, caplog):
-    """되돌리기 설정 조합(2026-11-29 v1.4.9): 관념 점수만 되돌리면(minilm + registry) 경고, 둘 다
-    되돌리거나(minilm + legacy) 기본(labse + registry)·유명 예외 낱말만 되돌리면(labse + legacy)
-    경고 없음. 계수 JSON 이 설정과 어긋나면(따로 준 경로) 그 경고."""
+    """되돌리기 설정 조합(2026-11-29 v1.4.9·v1.4.10): 관념 점수만 되돌리면(minilm + registry) 경고,
+    둘 다 되돌리거나(minilm + legacy) 기본(labse + registry + 규칙 v1.4.10)·규칙만 되돌리면
+    (v1.4.9)·유명 예외 낱말만 되돌리면(labse + legacy) 경고 없음. 계수 JSON 이 설정과 어긋나면(따로
+    준 경로) 그 경고, 옛 목록인데 규칙의 판을 v1.4.10 으로 주면 그 경고."""
     import logging
 
     models = {path: ms.rm.load_model(path) for path in
-              (ms.rm.V147_MODEL_PATH, ms.rm.V148_MODEL_PATH, ms.rm.V149_MODEL_PATH)}
+              (ms.rm.V147_MODEL_PATH, ms.rm.V148_MODEL_PATH, ms.rm.V149_MODEL_PATH,
+               ms.rm.V1410_MODEL_PATH)}
 
-    def warnings(scorer: str, tokens: str, path) -> list[str]:
+    def warnings(scorer: str, tokens: str, path, rules: str = "v1.4.9") -> list[str]:
         monkeypatch.setattr(config, "X3_SCORER", scorer)
         monkeypatch.setattr(config, "FAMOUS_TOKENS", tokens)
+        monkeypatch.setattr(config, "RULES", rules)
         caplog.clear()
         with caplog.at_level(logging.WARNING, logger=ms.logger.name):
             ms._warn_settings(models[path])
         return [record.getMessage() for record in caplog.records]
 
+    assert warnings("labse", "registry", ms.rm.V1410_MODEL_PATH, "v1.4.10") == []
     assert warnings("labse", "registry", ms.rm.V149_MODEL_PATH) == []
     assert warnings("labse", "legacy", ms.rm.V148_MODEL_PATH) == []
     assert warnings("minilm", "legacy", ms.rm.V147_MODEL_PATH) == []
@@ -190,3 +237,7 @@ def test_startup_warns_when_only_the_meaning_scorer_is_rolled_back(monkeypatch, 
     assert len(only) == 1 and "MARKLENS_FAMOUS_TOKENS=legacy" in only[0]
     mismatch = warnings("labse", "registry", ms.rm.V148_MODEL_PATH)
     assert len(mismatch) == 1 and "MARKLENS_FAMOUS_TOKENS" in mismatch[0]
+    rules = warnings("labse", "registry", ms.rm.V149_MODEL_PATH, "v1.4.10")
+    assert len(rules) == 1 and "MARKLENS_RULES" in rules[0]
+    legacy = warnings("labse", "legacy", ms.rm.V148_MODEL_PATH, "v1.4.10")
+    assert len(legacy) == 1 and "MARKLENS_RULES" in legacy[0]

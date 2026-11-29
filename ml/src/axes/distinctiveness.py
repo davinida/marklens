@@ -62,6 +62,7 @@
 
 from __future__ import annotations
 
+import copy
 import functools
 import itertools
 import json
@@ -650,6 +651,7 @@ class Distinctiveness:
         famous: Iterable[str] = (),
         famous_industries: dict[str, tuple[FamousIndustry, ...]] | None = None,
         class_tables: QueryClassTables | None = None,
+        no_split: Iterable[str] = (),
         goods_names: GoodsNameIndex | None = None,
         code_classes: dict[str, frozenset[int]] | None = None,
         theta: float = THETA,
@@ -665,12 +667,26 @@ class Distinctiveness:
         self.famous_industries = famous_industries
         # 겹침 규칙의 판정 업종 류를 정하는 표(서비스의 유명 상표 확인과 같은 것 — 없으면 류 전부)
         self.class_tables = class_tables
+        # 상품 접미어 분리로 쪼개지 않는 낱말(v1.4.10 famous_no_split — 등록부 기준 유명 예외 낱말).
+        # 엔진의 채점·학습 특징만 켠다(load_distinctiveness(famous_no_split=True)) — 기본 적재와
+        # 유명 상표 확인(잠긴 판정 모듈·등록부 만들기)에 넘기는 모델은 비어 있다(without_no_split)
+        self.no_split = frozenset(no_split)
         self.overrides = frozenset(overrides)  # 사람 검토가 약한 토큰에서 뺀 것 → 1.0
         self.goods_names: GoodsNameIndex = goods_names or {}
         self.code_classes = code_classes or {}
         self.theta, self.theta_a, self.theta_n = theta, theta_a, theta_n
         self.descriptive = descriptive  # None 이면 모듈 상수 DESCRIPTIVE_TERMS 를 본다
         self._judge_cache: dict[tuple, TokenJudgement] = {}
+
+    def without_no_split(self) -> Distinctiveness:
+        """같은 모델에서 유명 예외 낱말의 접미어 분리 예외(no_split)만 뺀 얕은 사본 — 유명 상표
+        확인(잠긴 판정 모듈)에 넘겨 v1.4.9 와 같은 분리를 보게 한다. 통계·목록은 함께 쓴다."""
+        if not self.no_split:
+            return self
+        clone = copy.copy(self)
+        clone.no_split = frozenset()
+        clone._judge_cache = {}
+        return clone
 
     # ---- 1호 ----
     def is_generic_name(self, token: str, goods_codes: frozenset[str] | None) -> bool:
@@ -800,14 +816,16 @@ class Distinctiveness:
         긴 것. 영문·숫자·혼합 토큰은 건드리지 않고, 변환표 없이 적재됐으면(goods_names 비어 있음)
         원문을 돌려준다. X1·X2 철자·X3 가 같은 분리 토큰을 받도록 축 함수를 부르기 전에 이름에 한 번
         적용한다(pair_axes.compute_pair_axes·pairs_features.name_axes). X1 설계 §4 한계 5 의 접미
-        분리 — 약한 토큰 일반이 아니라 고시 단일 명칭만 본다."""
+        분리 — 약한 토큰 일반이 아니라 고시 단일 명칭만 본다. v1.4.10(ml/src/rules.py
+        famous_no_split)부터 유명 예외 낱말(등록부 기준 목록 — 투썸플레이스·메가커피 …)은 나누지
+        않는다."""
         if not name or not self.goods_names:
             return name
 
         def _split(match: re.Match) -> str:
             run = match.group(0)
-            if run in self.goods_names:
-                return run
+            if run in self.goods_names or run.casefold() in self.no_split:
+                return run  # 고시 명칭 자체·유명 예외 낱말(v1.4.10)은 나누지 않는다
             # 앞부분 SUFFIX_MIN_PREFIX 음절 이상, 접미 SUFFIX_MIN_SYLLABLES 음절 이상 — 가장 긴
             # 접미부터.
             # 앞부분 1음절은 나누지 않는다(처가방 → 처 가방, 스피치 → 스 피치 같은 오분리 실측).
@@ -1134,7 +1152,7 @@ def build(
     famous_industries: dict[str, tuple[FamousIndustry, ...]] | None = None,
     famous_mode: str | None = None, class_tables: QueryClassTables | None = None,
     theta: float = THETA, theta_a: int = THETA_A, theta_n: int = THETA_N,
-    overrides: Iterable[str] | None = None,
+    overrides: Iterable[str] | None = None, famous_no_split: bool = False,
 ) -> Distinctiveness:
     """famous 를 주면 그 낱말(겹침 규칙은 famous_industries 를 줄 때만), 주지 않으면 famous_mode
     (없으면 MARKLENS_FAMOUS_TOKENS) 의 목록 — registry 는 famous_tokens.json 과 겹침 규칙, legacy 는
@@ -1148,32 +1166,45 @@ def build(
             famous, famous_industries = read_famous_tokens()
     if class_tables is None and famous_industries is not None and goods_map is not None:
         class_tables = query_class_tables(goods_map)
+    # 유명 예외 낱말을 접미어 분리로 쪼개지 않는다(v1.4.10 — 부른 쪽이 famous_no_split 을 켜고,
+    # 등록부 기준 목록이고, 규칙 항목이 켜졌을 때만; 옛 목록·되돌리기에서는 예전처럼 나눈다)
+    from .. import rules
+
+    no_split = famous if (famous_no_split and famous_industries is not None
+                          and rules.enabled("famous_no_split")) else ()
     return Distinctiveness(
         stats, famous=famous, famous_industries=famous_industries, class_tables=class_tables,
-        goods_names=goods_names,
+        no_split=no_split, goods_names=goods_names,
         code_classes=code_classes, theta=theta, theta_a=theta_a, theta_n=theta_n,
         overrides=read_weak_overrides() if overrides is None else overrides,
     )
 
 
-@functools.lru_cache(maxsize=4)
-def _load_cached(path_text: str, with_goods: bool, famous_mode: str) -> Distinctiveness:
+@functools.lru_cache(maxsize=8)
+def _load_cached(path_text: str, with_goods: bool, famous_mode: str,
+                 famous_no_split: bool = False) -> Distinctiveness:
     goods_map = None
     if with_goods:
         from .goods_map import load_goods_map
 
         goods_map = load_goods_map()
-    return build(read_stats(Path(path_text)), goods_map=goods_map, famous_mode=famous_mode)
+    return build(read_stats(Path(path_text)), goods_map=goods_map, famous_mode=famous_mode,
+                 famous_no_split=famous_no_split)
 
 
 def load_distinctiveness(
     path: str | os.PathLike[str] | None = None, *, with_goods: bool = True,
-    famous_tokens: str | None = None,
+    famous_tokens: str | None = None, famous_no_split: bool = False,
 ) -> Distinctiveness:
     """기본 통계 파일(또는 MARKLENS_DISTINCTIVENESS_STATS)과 변환표로 모델을 적재한다(프로세스
-    캐시). famous_tokens = 유명 예외 낱말의 판(registry·legacy — 없으면 MARKLENS_FAMOUS_TOKENS)."""
+    캐시). famous_tokens = 유명 예외 낱말의 판(registry·legacy — 없으면 MARKLENS_FAMOUS_TOKENS).
+    famous_no_split = 유명 예외 낱말을 상품 접미어 분리로 쪼개지 않는다(v1.4.10 — 엔진의 채점과
+    학습 특징이 켠다; 규칙 항목 famous_no_split 이 꺼져 있거나 옛 목록이면 무시)."""
+    from .. import rules
+
+    on = bool(famous_no_split) and rules.enabled("famous_no_split")
     return _load_cached(str(resolve_stats_path(path)), with_goods,
-                        famous_tokens_mode(famous_tokens))
+                        famous_tokens_mode(famous_tokens), on)
 
 
 def token_score(token: str, goods_codes: Iterable[str] | None = None) -> float:
