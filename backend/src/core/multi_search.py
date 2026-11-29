@@ -477,6 +477,26 @@ def _embedding_matrix() -> np.ndarray | None:
     return np.ascontiguousarray(np.asarray(matrix, dtype=np.float32))
 
 
+def _warn_settings(model: dict) -> None:
+    """계수 JSON 과 되돌리기 설정이 어긋나면 기동 로그에 경고(검색은 그대로 한다)."""
+    if config.X3_SCORER == x3.SCORER_MINILM and config.FAMOUS_TOKENS != "legacy":
+        logger.warning(
+            "관념 점수만 되돌렸습니다(MARKLENS_X3_SCORER=minilm) — 유명 예외 낱말은 새 목록"
+            "(registry)인데 계수 JSON 은 %s(옛 목록의 판)입니다. v1.4.7 로 완전히 되돌리려면 "
+            "MARKLENS_FAMOUS_TOKENS=legacy 도 켜세요", model.get("version"))
+        return
+    if rm.x3_scorer_of(model) != config.X3_SCORER:
+        logger.warning(
+            "계수 JSON %s 의 관념 단독 규칙 기준값은 %s 방식의 척도인데 관념 점수 방식은 %s — "
+            "MARKLENS_RISK_MODEL·MARKLENS_X3_SCORER 를 확인하세요",
+            model.get("version"), rm.x3_scorer_of(model), config.X3_SCORER)
+    if rm.famous_tokens_of(model) != config.FAMOUS_TOKENS:
+        logger.warning(
+            "계수 JSON %s 은 유명 예외 낱말 %s 의 판인데 설정은 %s — "
+            "MARKLENS_RISK_MODEL·MARKLENS_FAMOUS_TOKENS 를 확인하세요",
+            model.get("version"), rm.famous_tokens_of(model), config.FAMOUS_TOKENS)
+
+
 def load_all() -> MultiState:
     """엔진이 준비된 뒤 캐시를 만든다. 예외를 밖으로 내지 않는다 — 실패 이유는 state.error."""
     if not engine.state.ready:
@@ -505,19 +525,17 @@ def load_all() -> MultiState:
         errors.append(f"후보 캐시: {type(exc).__name__}")
         logger.exception("통합 검색 후보 캐시 실패")
     try:
-        fresh.distinct = load_distinctiveness(with_goods=True)
+        # 유명 예외 낱말의 판은 설정(MARKLENS_FAMOUS_TOKENS — registry 기본, legacy 되돌리기)
+        fresh.distinct = load_distinctiveness(with_goods=True, famous_tokens=config.FAMOUS_TOKENS)
     except Exception as exc:
         errors.append(f"식별력 모델: {type(exc).__name__}")
         logger.exception("식별력 모델 적재 실패 — multi_search 는 ModelNotReadyError")
     try:
-        # 계수 JSON — MARKLENS_RISK_MODEL 이 없으면 관념 점수 방식의 모델(labse v1.4.8,
-        # minilm v1.4.7)
-        model = rm.load_model(rm.resolve_model_path(x3_scorer=config.X3_SCORER))
-        if rm.x3_scorer_of(model) != config.X3_SCORER:
-            logger.warning(
-                "계수 JSON %s 의 관념 단독 규칙 기준값은 %s 방식의 척도인데 관념 점수 방식은 %s — "
-                "MARKLENS_RISK_MODEL·MARKLENS_X3_SCORER 를 확인하세요",
-                model.get("version"), rm.x3_scorer_of(model), config.X3_SCORER)
+        # 계수 JSON — MARKLENS_RISK_MODEL 이 없으면 되돌리기 설정 조합의 모델(기본 v1.4.9, 유명 예외
+        # 낱말 legacy 는 v1.4.8, 관념 점수 minilm 까지 함께면 v1.4.7)
+        model = rm.load_model(rm.resolve_model_path(x3_scorer=config.X3_SCORER,
+                                                    famous_tokens=config.FAMOUS_TOKENS))
+        _warn_settings(model)
         precision = (model.get("meta") or {}).get("grade_precision")
         if not isinstance(precision, (int, float)):
             raise ModelNotReadyError(

@@ -21,8 +21,8 @@
 | `meta` | n·CV AUC(심결 0.6184·현실 0.9113)·Brier·채택 규칙·입력 정의·`sigma_selection`·`risk_min_support`·`grade_precision`·`pattern_choice`·`coupling_floors`·`monotonicity`(학습 행 검사)·`indicator_reference`(지시변수 구조 참고 모델 — miss_x2img 0.56) |
 
 재학습(프로젝트 루트, KIPRIS 호출 0, 기본 2방법 약 13초): `ml/venv/bin/python ml/scripts/pairs_features.py --fill-easy-images`(쉬운 음성 이미지 축, 5초) →
-`ml/venv/bin/python ml/scripts/train_risk_model.py`(이 파일 `risk_model_v1.json` 에 쓴다 — 런타임 `V13_MODEL_PATH`). 2026-11-26 부터 서비스 기본 모델은 아래
-`risk_model_v1.4.7.json`(런타임 `MODEL_VERSION` risk_model_v1.4.7, `DEFAULT_MODEL_PATH`; 2026-11-24 는 `risk_model_v1.4.6.json`, 같은 날 PR #112 는 `risk_model_v1.4.5.json`, 2026-11-23 은 `risk_model_v1.4.3.json`·`risk_model_v1.4.2.json`·`risk_model_v1.4.1.json`, 2026-11-20–22 는 `risk_model_v1.4.json`)이고 이 파일은 이름 있는 계수의 원본으로 남는다. v1–v1.2.1 JSON 도 적재한다
+`ml/venv/bin/python ml/scripts/train_risk_model.py`(이 파일 `risk_model_v1.json` 에 쓴다 — 런타임 `V13_MODEL_PATH`). 2026-11-29 부터 서비스 기본 모델은 아래
+`risk_model_v1.4.9.json`(런타임 `MODEL_VERSION` risk_model_v1.4.9, `DEFAULT_MODEL_PATH`; 같은 날 PR #128 은 `risk_model_v1.4.8.json`, 2026-11-26 은 `risk_model_v1.4.7.json`, 2026-11-24 는 `risk_model_v1.4.6.json`, 같은 날 PR #112 는 `risk_model_v1.4.5.json`, 2026-11-23 은 `risk_model_v1.4.3.json`·`risk_model_v1.4.2.json`·`risk_model_v1.4.1.json`, 2026-11-20–22 는 `risk_model_v1.4.json`)이고 이 파일은 이름 있는 계수의 원본으로 남는다. v1–v1.2.1 JSON 도 적재한다
 (패턴 없는 JSON 은 최상위 계수 집합 하나로, 없는 키는 규칙 미적용).
 
 런타임은 이름 없는 이미지+업종 집합(`nameless_patterns["x2_whole+x4"]`)의 **곱하기 항**도 읽는다(2026-11-24, 설계 §7-12 — 서비스 기본
@@ -48,7 +48,28 @@ v1.4.6 이 켠다): 이름 곱 `x1_d×x4`·`x2_text_d×x4`·`x3_d×x4`·
 응답의 선택 필드를 더한다(계약 v2 §2-6). 위험도 계산(`risk_score`)에는 쓰지 않는 표시다 — 키가 없는 JSON(v1.4.6 까지)은 예전과 똑같이
 동작한다. 적재 검증: `enabled` 는 true/false, 켜려면 `version` 과 64자리 16진수 `confirmed_sha256` 이 있어야 한다.
 
-## `risk_model_v1.4.7.json` — v1.4.7 (유명 상표 확인 표시), 서비스 기본 모델 (2026-11-26)
+## `risk_model_v1.4.9.json` — v1.4.9 (유명 예외 낱말을 유명 상표 등록부 기준으로), 서비스 기본 모델 (2026-11-29)
+
+**2026-11-29 부터 서비스가 읽는 기본 모델이다**(`DEFAULT_MODEL_PATH` = `V149_MODEL_PATH`). 아래 `risk_model_v1.4.8.json` 에서 판 이름(`version`)과
+설명(`meta.famous_tokens` — 유명 예외 낱말 파일 `shared/distinctiveness/famous_tokens.json` 의 판·sha256)만 다르다 — 계수·등급 기준·단독
+임계값·규칙 표시는 모두 v1.4.8 그대로다. 달라지는 것은 식별력 판정의 유명 브랜드 예외 낱말(옛 목록 257 → 유명 상표 등록부의 표기로 만든
+129)과, 유명 낱말이 판정 업종에서 보통명칭·기술적 표장이고 그 브랜드 업종과 겹치지 않으면 유명 예외를 쓰지 않는 규칙이다(식별력 설계
+§10, 통합 모델 설계 §7-17). 런타임은 `famous_tokens_of(model)`(v1.4.9 = registry, 그 밖 = legacy)로 엔진의 식별력 설정과 계수 파일이
+어긋나면 기동 로그에 경고한다. `ml/tests/test_risk_model.py` 가 v1.4.8 과 다른 키가 `version`·`meta.famous_tokens` 뿐인지, 설명의 sha256
+이 저장소의 목록 파일의 것인지 본다 — 목록을 다시 만들면(`ml/scripts/famous_tokens_build.py build`) 이 파일의 설명도 고친다.
+
+되돌리기(`ml/src/model/risk_model.py` `SETTING_MODEL_PATHS` — `MARKLENS_RISK_MODEL` 을 따로 주지 않을 때): `MARKLENS_FAMOUS_TOKENS=legacy`
+→ v1.4.8(옛 목록·규칙 없음), 여기에 `MARKLENS_X3_SCORER=minilm` 까지 → v1.4.7, `MARKLENS_X3_SCORER=minilm` 만 → v1.4.7(새 목록 그대로라
+엔진이 경고).
+
+## `risk_model_v1.4.8.json` — v1.4.8 (관념 단독 규칙 기준값), v1.4.9 의 원본 (2026-11-29)
+
+v1.4.7 에서 관념 단독 규칙 기준값만 0.7707 → 0.8665(`standalone_thresholds.x3_d` 와 근거 문장 — 관념 점수가 LaBSE 조각 비교로 바뀐 척도의
+값, 설계 §7-16). 2026-11-29 PR #128 에서 서비스 기본 모델이었고, 지금은 유명 예외 낱말 되돌리기(`MARKLENS_FAMOUS_TOKENS=legacy`)의 모델이다.
+
+## `risk_model_v1.4.7.json` — v1.4.7 (유명 상표 확인 표시), v1.4.8 의 원본 (2026-11-26)
+
+2026-11-26–28 의 서비스 기본 모델이었고, 지금은 관념 점수 되돌리기(`MARKLENS_X3_SCORER=minilm`)의 모델이다. 아래는 그때의 서술이다.
 
 **2026-11-26 부터 서비스가 읽는 기본 모델이다**(`ml/src/model/risk_model.py` `DEFAULT_MODEL_PATH` = `V147_MODEL_PATH`, `MARKLENS_RISK_MODEL` 로 바꿀 수 있음 —
 파일을 바꾸면 서버를 다시 띄운다). 아래 `risk_model_v1.4.6.json` 에 최상위 `famous_check`(위 문단)와 출처 `meta.famous_check` 만 더한 것이다 —

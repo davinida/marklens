@@ -1,6 +1,6 @@
 # MarkLens 식별력·요부 필터 v0 설계 (다빈-3)
 
-- 기준일: 2026-11-26 (v0 2026-10-09 → v0.1 같은 날 3호 초안 → v0.2 2026-10-11 사람 승인 반영 + 결합 규칙 → v0.3 2026-10-11 붙여쓴 결합어 규칙 → **v0.4 2026-11-23 약한 토큰열 결합을 두 이름 모두에서 붙어 있는 구간으로 좁힘(견고성 점검 R-P0-2, §4-3)** → 2026-11-26 낱말별 판정을 검색 응답에 싣고 화면용 사유 분류를 정함(설명적 이름 안내 — 판정·사전·점수는 그대로, §9)) · 상태: **v0.4 — 3호 기술적 표장 사람 승인 완료(상대어 380 전부·절대어 57, 해제 12, §3-3), 결합 규칙 v0.2·v0.4(약한 토큰 2개 이상이 두 이름 모두에서 붙어 있는 같은 구간이면 요부 후보 — v0.2–v0.3 은 같은 순서면 사이 낱말이 있어도 묶음)·v0.3(붙여쓴 결합어 SLIMLINE·혹달린신발·QUICKPATH 대 띄어쓴 토큰열 — 2015후1690 결합상태, §4-1·§4-2), 사람 검토 제외(overrides)는 통계 약화만 건너뜀** · 구현: `ml/src/axes/distinctiveness.py` · 집계·산출물: `ml/scripts/distinctiveness_build.py` → `shared/distinctiveness/`(`token_stats.json`·`weak_tokens.json`·`report.md`), 3호 후보·분류: `ml/scripts/descriptive_candidates.py`(+ `descriptive_judgements.json`) → `descriptive_candidates.md`·`descriptive_terms.json`, 사람 검토 화면: `backend/scripts/review_ui.py` · 테스트: `ml/tests/test_distinctiveness.py`(43건)·`test_descriptive_candidates.py`(2건)·`test_weak_run_adjacent.py`(8건 — v0.4 확인 표본 스크립트) · 브랜치 `feat/distinctiveness-v0` → `feat/descriptive-terms` → `feat/review-ui` → `feat/review-wrapup` → `feat/pretrain-cleanup` → `fix/weak-run-adjacent`
+- 기준일: 2026-11-29 (v0 2026-10-09 → v0.1 같은 날 3호 초안 → v0.2 2026-10-11 사람 승인 반영 + 결합 규칙 → v0.3 2026-10-11 붙여쓴 결합어 규칙 → **v0.4 2026-11-23 약한 토큰열 결합을 두 이름 모두에서 붙어 있는 구간으로 좁힘(견고성 점검 R-P0-2, §4-3)** → 2026-11-26 낱말별 판정을 검색 응답에 싣고 화면용 사유 분류를 정함(설명적 이름 안내 — 판정·사전·점수는 그대로, §9) → **2026-11-29 유명 브랜드 예외 낱말을 유명 상표 등록부의 표기로 다시 만들고(257 → 129) 유명 낱말과 설명 낱말이 겹칠 때의 규칙을 더함(통합 모델 v1.4.9, §10)**) · 상태: **v0.4 — 3호 기술적 표장 사람 승인 완료(상대어 380 전부·절대어 57, 해제 12, §3-3), 결합 규칙 v0.2·v0.4(약한 토큰 2개 이상이 두 이름 모두에서 붙어 있는 같은 구간이면 요부 후보 — v0.2–v0.3 은 같은 순서면 사이 낱말이 있어도 묶음)·v0.3(붙여쓴 결합어 SLIMLINE·혹달린신발·QUICKPATH 대 띄어쓴 토큰열 — 2015후1690 결합상태, §4-1·§4-2), 사람 검토 제외(overrides)는 통계 약화만 건너뜀** · 구현: `ml/src/axes/distinctiveness.py` · 집계·산출물: `ml/scripts/distinctiveness_build.py` → `shared/distinctiveness/`(`token_stats.json`·`weak_tokens.json`·`report.md`), 3호 후보·분류: `ml/scripts/descriptive_candidates.py`(+ `descriptive_judgements.json`) → `descriptive_candidates.md`·`descriptive_terms.json`, 사람 검토 화면: `backend/scripts/review_ui.py` · 테스트: `ml/tests/test_distinctiveness.py`(43건)·`test_descriptive_candidates.py`(2건)·`test_weak_run_adjacent.py`(8건 — v0.4 확인 표본 스크립트) · 브랜치 `feat/distinctiveness-v0` → `feat/descriptive-terms` → `feat/review-ui` → `feat/review-wrapup` → `feat/pretrain-cleanup` → `fix/weak-run-adjacent`
 - 역할: X1 호칭·X2 문자 외관(철자)·X3 관념이 `extra_generic` 으로 넘겨받을 "식별력 없는 토큰"을 공급하고, 이름에 요부(식별력 있는 부분)가 하나도 없는지(`has_distinctive_part`)를 판정한다. 축 함수가 아니므로 공통-2 규약(파일 없음)은 적용하지 않고 `goods_map` 처럼 집계 파일을 적재한다. 학습 없음, KIPRIS 호출 없음.
 - 관련 문서: [X1 설계](MarkLens_X1_호칭유사도_설계.md) §8-1, [X2 설계](MarkLens_X2_외관_설계.md) §9, [X3 설계](MarkLens_X3_관념유사도_설계.md) §7-1, [통합 모델 설계](MarkLens_통합모델_설계.md) §4-1·§4-2.
 
@@ -19,7 +19,7 @@
 
 ## 2. 점수 구성 (토큰 하나, `Distinctiveness.judge`)
 
-1. 유명 브랜드(브랜드표 101개의 로마자·한글 + `shared/famous_brands.txt` 출원인명의 상호 핵심 토큰 + 브랜드 토큰 줄(2026-10-11 갤럭시·GALAXY·오리온·ORION — 주지·저명, 2017후2697 요부 판단의 첫 요소), 합계 235) → **1.0 고정**(주지·저명 근사).
+1. 유명 브랜드 → **1.0 고정**(주지·저명 근사, 2017후2697 요부 판단의 첫 요소). 낱말은 v1.4.9(2026-11-29)부터 유명 상표 등록부의 표기로 만든 129개(`shared/distinctiveness/famous_tokens.json`, §10) — 다만 그 낱말이 판정 업종에서 1호·3호로 식별력이 없고 그 브랜드의 업종과 판정 업종이 겹치지 않으면 유명 예외를 쓰지 않고 아래 판정을 따른다(§10 겹침 규칙). 그 전(되돌리기 `MARKLENS_FAMOUS_TOKENS=legacy`)은 브랜드표 101개의 로마자·한글 + `shared/famous_brands.txt` 출원인명의 상호 핵심 토큰 + 브랜드 토큰 줄(2026-10-11 갤럭시·GALAXY·오리온·ORION) — 2026-10-11 235, 2026-10-12 목록부터 257, 겹침 규칙 없음.
 2. 33조 1항 유형(1·3·4·5·6호)에 하나라도 해당 → **0.0**(사유에 해당 호를 모두 적는다).
 2-1. 사람 검토 제외(`weak_token_overrides.json` 의 `excluded`, 2026-10-11 현재 crown·crystal·galaxy·iris·orion·secret·teddy) → 아래 3.의 통계 약화를 건너뛰고 **1.0**(3호 상대어의 상품 미상 상한 0.5 는 적용). v0.1 까지는 overrides 가 법정 사유보다 앞섰으나 v0.2 부터 법정 사유가 먼저다(crystal 은 14·21류 쌍에서 0, 그 밖의 류에서 1.0).
 3. 그 외 → **본질적 식별력 × 다수 등록 계수**
@@ -197,7 +197,7 @@ X1 이 공통 부분을 같은 호칭으로 봐 1.0. v0.4 는 두 이름 모두�
 
 ## 5. 유명 브랜드 예외·3호 확장 슬롯
 
-- 유명 브랜드: `famous_tokens()` = `korean_brands.KOREAN_BRAND_ROMANIZATION` 키·값(101) + `shared/famous_brands.txt`(DRAFT 39개 출원인명 + 2026-10-11 브랜드 토큰 줄 4: 갤럭시·GALAXY·오리온·ORION — 주지·저명 상표의 호칭, 한글·영문을 줄 하나씩) 각 줄을 X1 정규화한 첫 토큰(회사 형태·국적·법인 표기 토큰은 `_FAMOUS_SKIP` 으로 건너뜀) → 235개. 목록 파일이 바뀌면 다음 적재 때 반영된다. 2026-11-19 확정본부터 파일은 `[브랜드]` 표(수집용) + `[식별력 토큰]` 절로 나뉘고 `famous_token_lines` 가 토큰 절만 읽는다 — 토큰 절은 2026-10-12 목록 그대로라 토큰은 257개 그대로다(브랜드 표를 바꿔도 식별력 출력은 그대로, 새 목록에 맞출지는 재학습 때 결정; 절 머리가 없는 옛 형식은 주석 아닌 모든 줄). 유명 브랜드 토큰은 다수 등록·일반어 계수와 무관하게 1.0 이다(삼성·현대처럼 A 가 큰 하우스마크 보호). 브랜드 토큰 줄은 출원인명이 아니므로 `collect_pipeline --applicants-file` 에는 쓰지 않는다(파일 주석).
+- 유명 브랜드(v1.4.9 부터는 §10 — 아래는 옛 목록, 되돌리기 legacy): `famous_tokens()` = `korean_brands.KOREAN_BRAND_ROMANIZATION` 키·값(101) + `shared/famous_brands.txt`(DRAFT 39개 출원인명 + 2026-10-11 브랜드 토큰 줄 4: 갤럭시·GALAXY·오리온·ORION — 주지·저명 상표의 호칭, 한글·영문을 줄 하나씩) 각 줄을 X1 정규화한 첫 토큰(회사 형태·국적·법인 표기 토큰은 `_FAMOUS_SKIP` 으로 건너뜀) → 235개. 목록 파일이 바뀌면 다음 적재 때 반영된다. 2026-11-19 확정본부터 파일은 `[브랜드]` 표(수집용) + `[식별력 토큰]` 절로 나뉘고 `famous_token_lines` 가 토큰 절만 읽는다 — 토큰 절은 2026-10-12 목록 그대로라 토큰은 257개 그대로다(브랜드 표를 바꿔도 식별력 출력은 그대로, 새 목록에 맞출지는 재학습 때 결정; 절 머리가 없는 옛 형식은 주석 아닌 모든 줄). 유명 브랜드 토큰은 다수 등록·일반어 계수와 무관하게 1.0 이다(삼성·현대처럼 A 가 큰 하우스마크 보호). 브랜드 토큰 줄은 출원인명이 아니므로 `collect_pipeline --applicants-file` 에는 쓰지 않는다(파일 주석).
 - 3호: v0.1 부터 `shared/distinctiveness/descriptive_terms.json` 을 적재한다(§3-3). 항목 `DescriptiveTerm(kind, absolute, classes, note, approved)`, 세부 유형 `DESCRIPTIVE_KINDS`(산지·품질·원재료·효능·용도·수량·형상·가격·생산방법·가공방법·사용방법·시기). 2026-10-11 사람 승인 완료(449항목: 승인 437·해제 12, 미승인 0) — 해제(`rejected`) 항목은 로더가 건너뛴다.
 - 사람 검토 제외(`weak_token_overrides.json`): v0.2 부터 법정 사유(1·3·4·5·6호) 뒤에서 통계 약화만 건너뛴다(§2 2-1).
 
@@ -246,6 +246,7 @@ combined_single_match("SLIMLINE", "Slim Line")        # frozenset({"line"}) — 
 
 ## 8. 변경 이력
 
+- **유명 예외 낱말을 유명 상표 등록부로 (2026-11-29, `feat/famous-tokens`, 통합 모델 v1.4.9)**: 유명 브랜드 예외 낱말 257(옛 목록) → 등록부의 표기로 만든 129(`shared/distinctiveness/famous_tokens.json`, `ml/scripts/famous_tokens_build.py`), 겹침 규칙(판정 업종에서 1호·3호이고 브랜드 업종과 겹치지 않으면 유명 예외 없음 — `Distinctiveness(famous_industries=)`·`famous_overlap`), 되돌리기 `MARKLENS_FAMOUS_TOKENS=legacy`(`load_distinctiveness(famous_tokens=)`·`famous_tokens_mode`). 식별력 통계·다른 규칙·사전 불변(§10).
 - **판정 불변 — 낱말별 판정을 응답에 (2026-11-26, `feat/descriptive-name-notice`)**: 검색 응답의 선택 필드 `name_words`(질의 이름의 낱말마다 식별력 여부·화면용 사유 분류, 모든 낱말이 그런지·일부만 그런지)와 결과 화면의 설명적 이름 안내(§9). 이 모듈(`distinctiveness.py`)·사전·점수·결합 규칙은 한 글자도 바꾸지 않았다 — 새 모듈 `ml/src/name_words.py` 가 `judge_name` 의 결과를 받아 사유 코드를 여섯 분류(+ 그 밖)로 묶을 뿐이다. 후보 목록·전체 등급은 고치기 전 커밋과 1,023질의에서 글자까지 같다(새 필드 말고). 테스트 +44(`test_name_words` 25·`test_name_words_engine` 10·`test_name_words_check` 9). 같은 날 화면 쪽을 두 번 더 고쳤다(§9-5 — 큰 안내의 조건·문구·작은 안내의 조건, 그리고 유명 상표 배너가 이름 쪽의 강한 일치로 뜨면 안내를 그리지 않음; 엔진·응답은 그대로).
 - **선택 인자만 (2026-11-24, `feat/famous-check`)**: `Distinctiveness.judge(token, goods, *, famous_exception=True)` — `famous_exception=False` 면 유명 브랜드 예외(1.0 고정)를 건너뛰고 나머지 판정을 그대로 한다. 유명 상표 확인 단계(`ml/src/famous_check.py`, 통합 모델 설계 §7-14)가 "유명하지 않았다면 이 낱말이 그 업종에서 식별력이 있는가"를 볼 때만 쓴다. 기본값은 지금까지의 판정과 같아 출력·캐시 키·학습 특징이 바뀌지 않는다(학습 특징 597 + 700 다시 만들어 바이트 같음, 식별력 시험 그대로 통과). 버전은 v0.4 그대로.
 - **v0.4 (2026-11-23, `fix/weak-run-adjacent`)**: 결합 규칙 `combined_weak_run` 규칙 2(기본) — 두 이름 모두에서 연속으로 붙어 있는 공통 약한 토큰 구간(2개 이상)만
@@ -429,3 +430,59 @@ combined_single_match("SLIMLINE", "Slim Line")        # frozenset({"line"}) — 
 `test_name_words_check.py`(9)·`backend/tests/test_name_words_engine.py`(10)·`frontend/components/DescriptiveNotice.test.tsx`(73)·계약 스키마 +6·
 중계 +1·E2E 두 장면. 비공개 데이터(미커밋): `ml/data/trials/name_words_check{,_queries}.json`. 화면 캡처(저장소 밖):
 `~/marklens-archive/descriptive-notice-20261126/captures/`.
+
+## 10. 유명 예외 낱말을 유명 상표 등록부로 — 목록 다시 만들기와 겹침 규칙 (2026-11-29, `feat/famous-tokens`, 통합 모델 v1.4.9)
+
+**왜**: §2 1.의 유명 브랜드 예외(1.0 고정)가 쓰던 낱말 257개(2026-10-12 목록 — X1 브랜드표 202 + `shared/famous_brands.txt` 의 `[식별력 토큰]` 절, 출원인명의 첫 핵심 토큰)는 출원인 이름에서 뽑아 브랜드 이름이 빠져 있었다. 유명 상표 등록부(58개 브랜드·표기 129 — §7-14 의 확정 등록부)와 견주면 (가) 등록부 표기 낱말과 같은 것 34 · (나) 등록부 브랜드의 다른 표기(회사 이름·로마자 짝 — 파리크라상·제너시스비비큐·씨제이푸드빌·baemin 등) 23 · (다) 등록부에 없는 브랜드의 낱말 200(아모레·롯데·한화 … 그리고 그대로·한국·국민·미래·다음·휴식 같은 보통 낱말)이고, 등록부 58개 브랜드 가운데 31개(처음 표의 30개 중 18개 — 파리바게뜨·크린토피아·BBQ·CU·GS25 …)는 표기 낱말이 하나도 없었다. 영문 표기도 대부분 없어 같은 브랜드가 표기에 따라 다르게 판정됐다(스타벅스 1.0 · starbucks 0.846).
+
+**새 목록**(`shared/distinctiveness/famous_tokens.json`, 만드는 스크립트 `ml/scripts/famous_tokens_build.py` — `build`·`check`·`report`, 등록부·확정 파일·판정 모듈은 읽기만):
+
+1. 출처는 등록부의 표기 129개(국문·영문·약칭)뿐이다. 옛 목록은 쓰지 않는다(되돌리기용으로 그대로 둠).
+2. 띄어쓰기 없고 엔진이 낱말을 다듬는 방식(`clean_name` → `normalize_name`)으로 낱말 하나가 되는 표기는 그 낱말을 그대로 넣는다("붙여 쓴 표기 그대로").
+3. 띄어 쓴 표기와, 기호·문자 종류 경계에서 여러 낱말로 다듬어지는 표기(GS25 → gs·25, 7-ELEVEN → 7·eleven, 본죽&비빔밥 → 본죽·비빔밥)는 엔진이 판정하는 낱말(상품 접미어 분리 뒤)마다 그 브랜드 자기 업종(등록부의 식별력 맥락 — 브랜드 표장의 유사군, 없으면 업종 세트)에서 유명 예외를 뺀 판정을 하고 식별력이 있는 낱말(점수 ≥ θ)만 넣는다. 그런 낱말이 없는 표기는 넣지 않고 파일의 `skipped` 에 판정과 함께 적는다.
+4. 낱말마다 브랜드·원래 표기·넣은 까닭(여러 낱말 표기는 자기 업종 판정의 점수·사유도), 브랜드마다 겹침 규칙의 업종을 함께 둔다. 입력(등록부·식별력 통계·3호 목록·사람 검토 제외·변환표)의 sha256 을 적고, `check` 가 다시 만든 것과 파일이 글자까지 같은지 본다(시험 `ml/tests/test_famous_tokens.py`).
+
+결과: 낱말 **129**(브랜드마다 1–4 — 스타벅스 starbucks·스타벅스·스벅, BBQ bbq·비비큐, 파리바게뜨 파리바게뜨·baguette, 크린토피아 크린토피아·cleantopia …). 넣지 않은 표기 둘 — GS25(gs·25 모두 6호 간단 표장), MOM'S TOUCH(mom 일반어·다수 등록 0.03, s 6호, touch 일반어·다수 등록 0.00) — 두 브랜드는 다른 표기(지에스·지에스이십오, 맘스터치)로 들어간다. 옛 목록 대비 둘 다 34 · 새로 든 95 · 빠진 223.
+
+**겹침 규칙**(미리 정한 규칙): 유명 낱말이라도, 유명 예외 없이 판정했을 때 판정하는 업종에서 보통명칭(1호)이나 기술적 표장(3호 — 성질·원재료·용도 등)이라 식별력이 없다고 나오고, 그 낱말을 가진 브랜드의 업종과 판정 업종이 겹치지 않으면 유명 예외를 쓰지 않는다(평소 판정을 따른다). 업종이 겹치면 유명 예외를 쓴다. 그 밖의 까닭(지명·흔한 성·간단한 표장·다수 등록·일반어)으로 약한 낱말에는 지금처럼 유명 예외를 쓴다. 판정 업종이 없으면(이름만 넣은 질의의 질의 쪽 판정 등) 겹침을 알 수 없어 유명 예외를 쓴다. 판정 업종은 엔진이 식별력 판정에 넘기는 업종 그대로다(쌍의 판정은 질의 업종 ∪ 후보 업종).
+
+- 근거: 주지·저명 상표는 식별력이 넓게 인정되어 요부가 되지만(2015후1690·2017후2697 의 요부 판단 요소), 그 업종에서 상품을 설명하는 말로 쓰는 것까지 막지는 못한다 — 보통명칭·기술적 표장은 누구나 쓸 수 있어야 하는 말이라(상표법 33조 1항 1·3호, 90조 1항 2·4호의 효력 제한) 다른 업종의 유명 상표 때문에 그 업종의 설명 낱말이 요부가 되면 안 된다. 같은 업종이면 그 낱말은 그 업종에서 이미 그 브랜드를 가리키므로 유명 예외를 남긴다. 지명·성·간단한 표장·다수 등록은 "설명"이 아니라 흔해서 약한 것이라 저명성이 그 약함을 이긴다(삼성·현대 같은 하우스마크).
+- 업종 겹침은 서비스의 유명 상표 확인이 설명적 사용 예외를 가를 때의 기준(`src.famous_runtime.check` → `src.famous_check._overlap`)과 같다: 판정 업종의 류를 서비스와 같은 표로 정하고(유사군 코드 집합이 업종 세트의 코드와 같으면 그 세트의 지정상품 류, 아니면 코드마다 대표 류 — 변환표에서 그 코드가 붙은 상품이 가장 많은 류; `query_classes`·`query_class_tables`, 서비스의 `classes_from_codes`·`representative_classes` 와 같은 식), 35류뿐인 유사군 코드를 양쪽에서 빼고(판정 업종의 류와 브랜드 업종 세트의 류가 둘 다 35류뿐이면 그대로) 브랜드의 이름 일치용 업종(업종 세트 + "관련 없음"이 아닌 표장 하나하나의 유사군) 가운데 유사군 겹침(자카드)이 결합 하한 이상인 것이 있거나, 판정 업종의 류(35류 뺌)와 브랜드의 핵심 류가 겹치면 겹침. 결합 하한은 확정 파일의 `결합_하한` 0.0252(서비스의 유명 상표 확인이 읽는 값 — 계수 JSON 의 `coupling.floors.x4` 와 같은 값). 잠긴 모듈은 고치지 않고 같은 계산을 이 모듈에 두었다(`famous_overlap` — 시험이 서비스의 표·그 모듈의 함수와 같은 값인지 본다: 업종 세트 25개와 그 둘씩의 합집합).
+- 처음 구현(2026-11-29 첫 측정)은 판정 업종의 류를 "코드가 붙은 상품의 류 전부"(판정 모듈이 질의의 류를 받지 못했을 때의 `goods_classes`)로 정해 서비스와 달랐다 — 판정 업종 1,525개(업종 세트 25 + DB 표장의 유사군 + 규칙이 걸린 쌍) 가운데 류가 다른 것 1,253, 규칙이 걸릴 수 있는 칸(유명 예외 없이 1호·3호로 약한 유명 낱말) 1,867 가운데 겹침이 갈린 칸 16(모두 apple — 류 전부에는 덜 쓰이는 9류가 들어 애플의 핵심 류와 겹쳤음). 맞춘 뒤 1,867칸 모두 서비스와 같다. 업종 세트 25개에서 규칙이 걸리는 곳(apple 13·bbq 9)은 그대로다(업종 세트와 같은 코드 집합은 두 방식 모두 그 세트의 류).
+- 구현: `Distinctiveness(…, famous_industries=)`(낱말 → 브랜드 업종들, None 이면 규칙 없음)·`_famous_withheld`·`famous_withheld`(보고용), `read_famous_tokens`·`FamousIndustry`·`famous_overlap`. 규칙에 걸린 낱말의 판정은 평소 판정과 글자까지 같다(사유에 따로 표시하지 않는다 — 설명적 이름 안내의 사유 코드가 그대로).
+- 유명 상표 확인은 영향 없음: 판정 모듈은 식별력 판정을 `famous_exception=False` 로만 부른다(§8 2026-11-24) — 확정 때 쓴 확인 묶음(기준용·확인용 표본 전부) 33,861판정이 고치기 전과 같다.
+
+**되돌리기**: `MARKLENS_FAMOUS_TOKENS=legacy` — 옛 목록(`famous_tokens()`)·겹침 규칙 없음·통합 모델 v1.4.8(백엔드 설정 `FAMOUS_TOKENS`, 라이브러리 `load_distinctiveness(famous_tokens=)` 와 `famous_tokens_mode()` — 인자 > 환경 변수 > registry). `MARKLENS_X3_SCORER=minilm` 까지 함께 켜면 v1.4.7. 관념 점수만 되돌린 조합(minilm + registry)은 v1.4.7 을 쓰고 기동 로그에 경고한다.
+
+**옛 수치 정리**: §2 1.·§5·§8 v0.2 의 "235" 와 `shared/distinctiveness/report.md` 머리의 "유명 브랜드 예외 235개"는 2026-10-11 의 수(그 보고서는 식별력 통계를 다시 만들 때만 다시 쓰이고 이번에는 다시 만들지 않았다), 2026-10-12 목록부터 257, v1.4.9 부터는 등록부 기준 129 다. `weak_tokens.json`·`report.md`(통계 스크립트 `distinctiveness_build.py` 의 산출물)는 옛 목록으로 집계한 그대로다 — 그 스크립트는 지금도 `famous_tokens()`(옛 목록)를 쓴다(범위 밖, 12월 재학습 전 통계를 다시 만들 때 함께).
+
+### 10-1. 확인 (실제 엔진·DB 1,469건, KIPRIS 0 — 표는 [통합 모델 설계](MarkLens_통합모델_설계.md) §7-17)
+
+- 되돌리기 `legacy` 의 시나리오 응답 32개가 고치기 전 커밋(v1.4.8)과 바이트까지 같고, `minilm` 까지 켜면 v1.4.7 기준과 같다(겹침 계산을 서비스와 맞춘 뒤 다시 잼 — 맞추기 전 측정과 결과가 모두 같음: 시나리오 32·확인 검색 1,408·설명적 이름 안내 덤프 1,023·학습 특징·유명 상표 확인 판정). 유명 상표 확인의 판정(확정 때 쓴 확인 묶음 33,861)은 고치기 전과 같다.
+- 낱말 판정에서 바뀐 것: DB 이름 1,246 중 자기 업종 판정이 바뀐 이름 53(cu 24·bbq 12·김가네 10·lg 2·apple 1·amazon 1 이 약함 → 식별력 있음, 그대로 3 이 식별력 있음 → 약함), 요부 유무가 바뀐 이름 31.
+- 겹침 규칙이 걸린 곳: 업종 세트 25 × 유명 낱말 129 에서 apple 13 세트(3호 원재료 — 카페·치킨·한식·분식·주점·빵집·피자·숙박·부동산·꽃·화장품·건강식품·편의점)·bbq 9 세트(3호 용도 — 숙박·부동산·꽃·의류·화장품·건강식품·반려동물·편의점·소프트웨어)뿐. 확인 검색 전체에서 걸린 쌍은 bbq 31쌍.
+- 검색: 시나리오 16종 × 2·3차 비교 기준용 묶음·지어낸 이름 대조군 200 × 4 에서 전체 등급이 바뀐 검색 0, 인용상표 266쌍·'위험' 정밀도·시연 넷 그대로. 앞 5 에서 빠진 후보는 대부분 옛 목록에서 요부가 없어 이름 전체로 견주던 표장(Nice to CU·CU FRIENDS·김가네·CU Tomorrow·APPLE)이다.
+- 설명적 이름 안내(§9): 설명적 이름 400·지어낸 이름 대조군 600(확인용 400·기준용 200)·시나리오 16·기대 4 에서 안내 종류가 바뀐 이름 0. 예시 3 중 2 — 텍사스 BBQ + 식당(한식) 큰 안내 → 작은 안내(텍사스만 빼고 견줌 — bbq 가 같은 업종의 유명 낱말로 식별력 있음), 김가네 + 분식 없음(유명 상표 배너가 이름 쪽의 강한 일치라 안내를 그리지 않음) → 없음(김가네가 유명 낱말로 식별력 있음 — 배너·전체 등급 위험 그대로).
+
+### 10-2. 한계
+
+- 등록부의 표기 가운데 보통 낱말이 그대로 유명 낱말이 된다(현대·메가·olive·eleven·cola·les·tous·당근·toss·애플 …). 겹침 규칙은 1호·3호일 때만 유명 예외를 거두므로 이 낱말들은 지금 어느 업종 세트에서도 1.0 이다(일반어로 쓴 이름에서도 요부가 됨).
+- 엔진은 상품 접미어를 떼어 판정하므로 붙여 쓴 표기 일곱(컴포즈커피·이디야커피·동대문엽기떡볶이·엽기떡볶이·코카콜라·투썸플레이스·메가커피)은 그 꼴 그대로는 판정에 쓰이지 않는다(파일의 `split_in_engine` — 투썸플레이스는 투썸플 / 레이스로 잘못 나뉨). 표기의 다른 낱말(컴포즈·투썸·메가 …)로는 들어간다.
+- 같은 업종의 설명적 이름(텍사스 BBQ + 한식)은 유명 상표 배너가 "설명적 사용"이라 하는데 식별력 쪽은 유명 예외로 bbq 를 요부로 삼는다. 업종 겹침은 둘이 같다(둘 다 겹침 — 유사군 0.3333 ≥ 0.0252). 배너의 "설명적 사용"은 겹침이 아니라 판정 모듈(잠김)의 약한 표기 규칙에서 나온다: BBQ 는 약한 표기이고, 질의에 설명 낱말이 아닌 다른 말(텍사스 — 4호 지명)이 함께 있으면 업종과 상관없이 "약한 표기 — 다른 말과 함께" 안내만 한다. 이 규칙(1호·3호 + 업종 겹침)은 그 경우를 보지 않는다 — 맞출지는 통합 모델 설계 §6 맨 위.
+- 식별력 통계(`weak_tokens.json`·`report.md`)와 학습 특징은 다시 만들지 않았다 — 12월 재학습 전에(통합 모델 설계 §6-1).
+
+### 10-3. 파일·명령
+
+```bash
+ml/venv/bin/python ml/scripts/famous_tokens_build.py build    # 등록부 → shared/distinctiveness/famous_tokens.json(4초) — check 는 다시 만든 것 = 파일(다르면 1), report 는 브랜드별 낱말·넣지 않은 표기
+ml/venv/bin/python ml/scripts/famous_tokens_check.py capture --label <이름>   # 시나리오·인용상표·분쟁 쌍·3차 기준용 묶음·대조군 저장 + 겹침 규칙이 걸린 쌍(x3_labse_check capture 를 감쌈, 약 11분; 되돌리기는 앞에 MARKLENS_FAMOUS_TOKENS=legacy)
+ml/venv/bin/python ml/scripts/famous_tokens_check.py features <전 폴더> <후 폴더>   # 학습 특징 두 벌을 행 열쇠로 견줌
+ml/venv/bin/python ml/scripts/famous_tokens_check.py notices <전.json.gz> <후.json.gz>   # name_words_check dump 두 벌의 안내 종류
+ml/venv/bin/python ml/scripts/famous_tokens_check.py famous-rows --root <트리> --out <파일.json>   # 유명 상표 확인 판정 — 확정 때 쓴 확인 묶음 33,861(W2), 그 트리의 코드로(약 3분)
+ml/venv/bin/python ml/scripts/famous_tokens_check.py famous <전> <후>    # 판정 두 벌(다르면 3)
+ml/venv/bin/python ml/scripts/famous_tokens_check.py tokens            # 옛 목록 대 새 목록
+ml/venv/bin/python ml/scripts/famous_tokens_check.py expect --label <이름>   # 미리 적은 기대 다섯
+MARKLENS_FAKE_ML=1 ml/venv/bin/python -m pytest -q ml/tests/test_famous_tokens.py ml/tests/test_distinctiveness.py   # 겹침 계산 = 서비스의 표·잠긴 함수(실제 자산은 새 프로세스로)
+```
+
+목록을 다시 만들 때(등록부·식별력 통계·3호 목록·사람 검토 제외·변환표가 바뀌면 `check` 가 1): `build` → `shared/model/risk_model_v1.4.9.json` 의 `meta.famous_tokens.sha256` 을 새 파일의 것으로(시험 `test_shipped_v149_only_changes_the_version_and_description` 이 알린다).

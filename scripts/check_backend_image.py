@@ -28,6 +28,7 @@ def check_shared_assets() -> None:
     from src.axes.distinctiveness import load_distinctiveness
     from src.model.risk_model import (
         V147_MODEL_PATH,
+        V148_MODEL_PATH,
         famous_check_config,
         load_model,
         resolve_model_path,
@@ -44,13 +45,15 @@ def check_shared_assets() -> None:
         "model/risk_model_v1.4.5.json",  # v1.4.6 의 원본(2026-11-24 — 이미지+업종 곱하기 항)
         "model/risk_model_v1.4.6.json",  # v1.4.7 의 원본(2026-11-24 — 업종 상한 goods_cap)
         "model/risk_model_v1.4.7.json",  # 관념 점수 되돌리기(minilm)의 모델 — 유명 상표 확인 표시
-        "model/risk_model_v1.4.8.json",  # 서비스 기본 모델(2026-11-29 — 관념 단독 규칙 0.8665)
+        "model/risk_model_v1.4.8.json",  # 유명 예외 낱말 되돌리기(legacy)의 모델 — 관념 0.8665
+        "model/risk_model_v1.4.9.json",  # 서비스 기본 모델(2026-11-29 — 유명 예외 낱말 등록부 기준)
         "model/photo_direction_v1.json",  # 사진 질의 판정
         "distinctiveness/token_stats.json",
         "distinctiveness/descriptive_terms.json",
         "distinctiveness/weak_token_overrides.json",
         "goods_map/goods_map.json.gz",
-        "famous_brands.txt",
+        "famous_brands.txt",  # 옛 유명 예외 낱말(되돌리기 legacy)
+        "distinctiveness/famous_tokens.json",  # 유명 예외 낱말(v1.4.9 — 등록부 기준)
     ):
         path = root / "shared" / relative
         assert path.is_file() and path.stat().st_size > 0, f"Missing shared asset: {relative}"
@@ -62,13 +65,14 @@ def check_shared_assets() -> None:
             f"Missing famous-check file: {relative}")
     model = load_model()
     # 명시 값 — 기본 모델을 바꿀 때 이 검사도 의식적으로 같이 고치게 하는 가드
-    assert model["version"] == "risk_model_v1.4.8", model["version"]
+    assert model["version"] == "risk_model_v1.4.9", model["version"]
     # 관념 점수 v1.4.8(LaBSE + 이름 조각 비교) — 단독 규칙 기준값, 기준선 고정값, 되돌리기 설정의
     # 모델.
     # LaBSE 가중치는 이미지에 없다(첫 실행 때 HuggingFace 캐시로 — 약 1.9GB)
     assert model["standalone_thresholds"]["x3_d"] == 0.8665
     assert x3.BASELINES[x3_pieces.MODEL] == 0.1753 and x3_pieces.MODEL == x3.LABSE_MODEL
-    assert resolve_model_path(x3_scorer="minilm") == V147_MODEL_PATH
+    assert resolve_model_path(x3_scorer="minilm", famous_tokens="legacy") == V147_MODEL_PATH
+    assert resolve_model_path(famous_tokens="legacy") == V148_MODEL_PATH
     assert load_model(V147_MODEL_PATH)["standalone_thresholds"]["x3_d"] == 0.7707
     # 유명 상표 확인 — 계수 JSON 의 표시가 켜져 있고 확정 파일의 해시를 가리킨다
     assert model["famous_check"]["enabled"] is True
@@ -94,6 +98,11 @@ def check_shared_assets() -> None:
     assert direction.shape == (512,)
     distinct = load_distinctiveness()
     assert distinct.stats and distinct.goods_names and distinct.famous
+    # 유명 예외 낱말 — 등록부 기준 목록(영문·국문 표기가 함께)과 겹침 규칙의 업종
+    assert {"starbucks", "스타벅스", "파리바게뜨"} <= distinct.famous and distinct.famous_industries
+    famous_reason = ("유명 브랜드",)
+    assert distinct.judge("starbucks").reasons == famous_reason
+    assert distinct.judge("스타벅스").reasons == famous_reason
     assert distinct.token_score("커피", {"G0301"}) == 0.0
     # 유명 상표 확인 — 서버 기동과 같은 적재(확정 파일·등록부·대표 로고 구분의 해시 대조, 업종 표)가
     # 이미지 안의 파일만으로 되고, 이름 판정이 돈다(로고는 DB 가 있어야 하므로 여기서는 보지 않는다)

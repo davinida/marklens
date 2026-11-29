@@ -270,8 +270,8 @@ def test_versions_accepted():
     assert _model(version="risk_model_v1.1")["version"] == "risk_model_v1.1"
     assert _model(version="risk_model_v1.2")["version"] == "risk_model_v1.2"
     assert _model(version="risk_model_v1.2.1")["version"] == "risk_model_v1.2.1"
-    assert rm.MODEL_VERSION == "risk_model_v1.4.8"  # 서비스 기본 모델(2026-11-29 부터)
-    assert rm.DEFAULT_MODEL_PATH == rm.V148_MODEL_PATH
+    assert rm.MODEL_VERSION == "risk_model_v1.4.9"  # 서비스 기본 모델(2026-11-29 부터)
+    assert rm.DEFAULT_MODEL_PATH == rm.V149_MODEL_PATH
     assert rm.V13_MODEL_PATH.name == "risk_model_v1.json"
     with pytest.raises(ValueError):
         _model(version="risk_model_v2")
@@ -589,7 +589,7 @@ def test_v14_validate_nameless_patterns():
     # name_floors 가 없는 v1.4 JSON 은 이름 결합을 검사하지 않는다(이름 없는 패턴 사이만)
     without_floors = rm.coupling_violations({**loose, "coupling": {"floors": V13_FLOORS}})
     assert without_floors and all("(이름" not in v for v in without_floors)
-    assert rm.MODEL_VERSION == "risk_model_v1.4.8"  # 서비스 기본 모델(2026-11-29 부터 v1.4.8)
+    assert rm.MODEL_VERSION == "risk_model_v1.4.9"  # 서비스 기본 모델(2026-11-29 부터 v1.4.9)
     assert "risk_model_v1.4" in rm.SUPPORTED_VERSIONS
     assert "risk_model_v1.4.1" in rm.SUPPORTED_VERSIONS
     assert "risk_model_v1.4.2" in rm.SUPPORTED_VERSIONS
@@ -598,6 +598,7 @@ def test_v14_validate_nameless_patterns():
     assert "risk_model_v1.4.6" in rm.SUPPORTED_VERSIONS
     assert "risk_model_v1.4.7" in rm.SUPPORTED_VERSIONS
     assert "risk_model_v1.4.8" in rm.SUPPORTED_VERSIONS
+    assert "risk_model_v1.4.9" in rm.SUPPORTED_VERSIONS
 
 
 def test_shipped_v13_scores_nameless_input_with_named_pattern():
@@ -1106,7 +1107,7 @@ def test_shipped_v147_only_marks_the_famous_check():
         pytest.skip("v1.4.7 계수 파일 없음")
     base = json.loads(rm.V146_MODEL_PATH.read_text(encoding="utf-8"))
     new = json.loads(rm.V147_MODEL_PATH.read_text(encoding="utf-8"))
-    assert rm.X3_SCORER_MODEL_PATHS["minilm"] == rm.V147_MODEL_PATH  # 관념 점수 되돌리기의 모델
+    assert rm.SETTING_MODEL_PATHS[("minilm", "legacy")] == rm.V147_MODEL_PATH  # 두 되돌리기
     assert new["version"] == "risk_model_v1.4.7"
     assert {k for k in set(base) | set(new) if base.get(k) != new.get(k)} == {
         "version", rm.FAMOUS_CHECK_KEY, "meta"}
@@ -1128,15 +1129,16 @@ def test_shipped_v147_only_marks_the_famous_check():
 
 
 def test_shipped_v148_only_changes_the_meaning_standalone_threshold():
-    """서비스 기본 v1.4.8(설계 §7-16, 2026-11-29): v1.4.7 JSON 에서 관념 단독 규칙 기준값만 LaBSE
+    """v1.4.8(설계 §7-16, 2026-11-29 — 유명 예외 낱말 되돌리기 legacy 의 모델): v1.4.7 JSON 에서
+    관념 단독 규칙 기준값만 LaBSE
     조각 비교의 척도로(0.7707 → 0.8665, 근거 문장 포함) — 계수(관념 계수 0)·등급 기준·다른 규칙·
     유명 상표 확인 표시는 그대로다."""
     if not rm.V148_MODEL_PATH.exists() or not rm.V147_MODEL_PATH.exists():
         pytest.skip("v1.4.8 계수 파일 없음")
     base = json.loads(rm.V147_MODEL_PATH.read_text(encoding="utf-8"))
     new = json.loads(rm.V148_MODEL_PATH.read_text(encoding="utf-8"))
-    assert rm.DEFAULT_MODEL_PATH == rm.V148_MODEL_PATH
-    assert new["version"] == rm.MODEL_VERSION == "risk_model_v1.4.8"
+    assert rm.SETTING_MODEL_PATHS[("labse", "legacy")] == rm.V148_MODEL_PATH
+    assert new["version"] == "risk_model_v1.4.8"
     assert {k for k in set(base) | set(new) if base.get(k) != new.get(k)} == {
         "version", "standalone_thresholds", "standalone_reason"}
     for key in ("standalone_thresholds", "standalone_reason"):
@@ -1158,20 +1160,55 @@ def test_shipped_v148_only_changes_the_meaning_standalone_threshold():
     assert rm.risk_score({**plain, "x3_d": 0.8665}, model).grade == "검토 권장"
 
 
-def test_resolve_model_path_follows_the_meaning_scorer(monkeypatch):
-    """경로: 인자 > MARKLENS_RISK_MODEL > 관념 점수 방식(인자 x3_scorer, 없으면 MARKLENS_X3_SCORER —
-    minilm 이면 v1.4.7) > 기본 v1.4.8."""
-    monkeypatch.delenv(rm.ENV_MODEL_PATH, raising=False)
-    monkeypatch.delenv(rm.ENV_X3_SCORER, raising=False)
-    assert rm.resolve_model_path() == rm.V148_MODEL_PATH
+def test_resolve_model_path_follows_the_rollback_settings(monkeypatch):
+    """경로: 인자 > MARKLENS_RISK_MODEL > 되돌리기 설정 조합(인자 x3_scorer·famous_tokens, 없으면
+    MARKLENS_X3_SCORER·MARKLENS_FAMOUS_TOKENS) — 기본 v1.4.9, 유명 예외 낱말 legacy 는 v1.4.8,
+    관념 점수 minilm 이면 v1.4.7(minilm 만 켠 조합도 — 엔진이 경고)."""
+    for name in (rm.ENV_MODEL_PATH, rm.ENV_X3_SCORER, rm.ENV_FAMOUS_TOKENS):
+        monkeypatch.delenv(name, raising=False)
+    assert rm.resolve_model_path() == rm.V149_MODEL_PATH == rm.DEFAULT_MODEL_PATH
+    assert rm.resolve_model_path(famous_tokens="legacy") == rm.V148_MODEL_PATH
+    assert rm.resolve_model_path(x3_scorer="minilm", famous_tokens="legacy") == rm.V147_MODEL_PATH
     assert rm.resolve_model_path(x3_scorer="minilm") == rm.V147_MODEL_PATH
-    assert rm.resolve_model_path(x3_scorer="labse") == rm.V148_MODEL_PATH
-    monkeypatch.setenv(rm.ENV_X3_SCORER, " MiniLM ")
+    assert rm.resolve_model_path(x3_scorer="labse") == rm.V149_MODEL_PATH
+    monkeypatch.setenv(rm.ENV_FAMOUS_TOKENS, " Legacy ")
+    assert rm.resolve_model_path() == rm.V148_MODEL_PATH
+    monkeypatch.setenv(rm.ENV_X3_SCORER, "minilm")
     assert rm.resolve_model_path() == rm.V147_MODEL_PATH
-    assert rm.resolve_model_path(x3_scorer="labse") == rm.V148_MODEL_PATH  # 인자가 먼저
+    assert rm.resolve_model_path(x3_scorer="labse", famous_tokens="registry") == rm.V149_MODEL_PATH
     monkeypatch.setenv(rm.ENV_MODEL_PATH, str(rm.V146_MODEL_PATH))
     assert rm.resolve_model_path(x3_scorer="labse") == rm.V146_MODEL_PATH  # 따로 준 경로가 먼저
     assert rm.resolve_model_path(rm.V13_MODEL_PATH) == rm.V13_MODEL_PATH
+    assert rm.famous_tokens_of(rm.load_model(rm.V149_MODEL_PATH)) == "registry"
+    assert rm.famous_tokens_of(rm.load_model(rm.V148_MODEL_PATH)) == "legacy"
+    assert rm.x3_scorer_of(rm.load_model(rm.V149_MODEL_PATH)) == "labse"
+
+
+def test_shipped_v149_only_changes_the_version_and_description():
+    """서비스 기본 v1.4.9(설계 §7-17, 2026-11-29): v1.4.8 JSON 에서 판 이름과 설명
+    (meta.famous_tokens — 유명 예외 낱말 파일과 그 sha256)만 다르다. 설명의 sha256 은 저장소의
+    famous_tokens.json 의 것이어야 한다 — 목록을 다시 만들면 이 시험이 v1.4.9 의 설명도 고치라고
+    알린다."""
+    import hashlib
+
+    from src.axes import distinctiveness as dx
+
+    if not rm.V149_MODEL_PATH.exists() or not rm.V148_MODEL_PATH.exists():
+        pytest.skip("v1.4.9 계수 파일 없음")
+    base = json.loads(rm.V148_MODEL_PATH.read_text(encoding="utf-8"))
+    new = json.loads(rm.V149_MODEL_PATH.read_text(encoding="utf-8"))
+    assert new["version"] == rm.MODEL_VERSION == "risk_model_v1.4.9"
+    assert {k for k in set(base) | set(new) if base.get(k) != new.get(k)} == {"version", "meta"}
+    assert {k for k in set(base["meta"]) | set(new["meta"])
+            if base["meta"].get(k) != new["meta"].get(k)} == {"famous_tokens"}
+    note = new["meta"]["famous_tokens"]
+    digest = hashlib.sha256(dx.DEFAULT_FAMOUS_TOKENS_PATH.read_bytes().replace(b"\r\n", b"\n"))
+    assert note["sha256"] == digest.hexdigest()
+    assert note["version"] == dx.FAMOUS_TOKENS_VERSION and note["derived_from"] == base["version"]
+    old, model = rm.load_model(rm.V148_MODEL_PATH), rm.load_model(rm.V149_MODEL_PATH)
+    for features in ({"x1_d": 0.2, "x2_text_d": 0.3, "x3_d": 0.9, "has_meaning_both": True,
+                      "mark_type": "문자"}, {"x2_whole": 0.9, "x4": 0.0, "mark_type": "도형"}, {}):
+        assert rm.risk_score(features, model) == rm.risk_score(features, old)
 
 
 def test_famous_check_mark_format():

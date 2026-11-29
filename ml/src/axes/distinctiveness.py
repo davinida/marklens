@@ -36,7 +36,12 @@
       절차는 docs/MarkLens_식별력_설계.md §3-3.
 
 점수 구성(토큰 하나)
-    유명 브랜드(브랜드표 101 + famous_brands.txt 의 출원인 핵심 토큰·브랜드 토큰) → 1.0 고정.
+    유명 브랜드 → 1.0 고정. 낱말 목록은 v1.4.9(2026-11-29)부터 유명 상표 등록부의 표기로 만든
+    shared/distinctiveness/famous_tokens.json(ml/scripts/famous_tokens_build.py)이고, 판정하는
+    업종에서 유명 예외 없이 보통명칭(1호)·기술적 표장(3호)이라 식별력이 없는 낱말은 그 브랜드의
+    업종과 판정 업종이 겹치지 않으면 유명 예외를 쓰지 않는다(평소 판정 — 식별력 설계 §10). 되돌리기
+    MARKLENS_FAMOUS_TOKENS=legacy 는 그 전의 목록(브랜드표 + famous_brands.txt 의 출원인 핵심 토큰 —
+    famous_tokens)과 겹침 규칙 없음.
     33조 1항 유형(1·3·4·5·6호)에 해당 → 0.0.
     사람 검토 제외(weak_token_overrides.json 의 excluded) → 통계 약화 없이 1.0(3호 상품 미상 상한은
     적용 — v0.2 부터 법정 사유가 overrides 보다 앞선다).
@@ -75,7 +80,11 @@ from .x3_semantic import token_zipf
 __all__ = [
     "Distinctiveness", "TokenJudgement", "DescriptiveTerm", "load_distinctiveness", "token_score",
     "salient_tokens", "weak_tokens", "has_distinctive_part", "pair_generic", "combined_weak_run",
-    "combined_single_match", "split_goods_suffix", "famous_tokens",
+    "combined_single_match", "split_goods_suffix", "famous_tokens", "read_famous_tokens",
+    "FamousIndustry", "famous_overlap", "famous_tokens_mode", "FAMOUS_TOKENS_MODES",
+    "QueryClassTables", "query_class_tables", "query_classes", "representative_classes",
+    "FAMOUS_TOKENS_REGISTRY", "FAMOUS_TOKENS_LEGACY", "ENV_FAMOUS_TOKENS",
+    "DEFAULT_FAMOUS_TOKENS_PATH", "FAMOUS_TOKENS_VERSION", "FAMOUS_DESCRIPTIVE_REASONS",
     "goods_index", "read_descriptive_terms", "validate_descriptive_terms", "unapproved_terms",
     "update_descriptive_approvals", "read_weak_overrides", "update_weak_overrides",
     "DESCRIPTIVE_TERMS", "DESCRIPTIVE_KINDS", "THETA", "THETA_A", "THETA_N",
@@ -85,8 +94,19 @@ __all__ = [
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_DIR = REPO_ROOT / "shared" / "distinctiveness"
 DEFAULT_STATS_PATH = DEFAULT_DIR / "token_stats.json"
-DEFAULT_FAMOUS_PATH = REPO_ROOT / "shared" / "famous_brands.txt"
+DEFAULT_FAMOUS_PATH = REPO_ROOT / "shared" / "famous_brands.txt"  # 옛 목록(되돌리기 legacy)
 ENV_STATS_PATH = "MARKLENS_DISTINCTIVENESS_STATS"
+# 유명 예외 낱말(v1.4.9 — 유명 상표 등록부의 표기에서 만든 목록)과 되돌리기 설정
+DEFAULT_FAMOUS_TOKENS_PATH = DEFAULT_DIR / "famous_tokens.json"
+FAMOUS_TOKENS_VERSION = "famous_tokens_v1"
+ENV_FAMOUS_TOKENS = "MARKLENS_FAMOUS_TOKENS"
+FAMOUS_TOKENS_REGISTRY = "registry"  # 기본 — 등록부 기준 목록 + 겹침 규칙
+FAMOUS_TOKENS_LEGACY = "legacy"  # 되돌리기 — 2026-10-12 의 옛 목록, 겹침 규칙 없음
+FAMOUS_TOKENS_MODES = (FAMOUS_TOKENS_REGISTRY, FAMOUS_TOKENS_LEGACY)
+# 겹침 규칙(§10): 유명 예외 없이 이 사유로 식별력이 없다고 나오는 낱말만 업종을 본다 — 유명 상표
+# 확인이 설명적 사용을 가르는 사유(src.famous_check.DESCRIPTIVE_REASONS)와 같다
+FAMOUS_DESCRIPTIVE_REASONS = ("1호 보통명칭", "3호 기술적 표장")
+RETAIL_CLASS = 35  # 판매업 — 업종 겹침에서 35류뿐인 유사군은 뺀다(유명 상표 확인과 같음)
 
 # ---- 설계 상수 (검토·조정 대상) ----------------------------------------------------------------
 THETA = 0.5  # 요부 후보 임계: 점수 ≥ θ 면 요부 후보, < θ 면 식별력 없는 토큰(extra_generic 으로)
@@ -473,9 +493,144 @@ def famous_token_lines(text: str) -> list[str]:
     return [line for _, line in lines]
 
 
+@dataclass(frozen=True, slots=True)
+class FamousIndustry:
+    """유명 낱말을 가진 브랜드의 업종 — 겹침 규칙(§10)에 쓴다. 유명 상표 확인이 설명적 사용 예외를
+    가를 때와 같은 값(등록부의 이름 일치용 업종·핵심 류·업종 세트의 류, 겹침 하한)."""
+
+    brand: str
+    goods_sets: tuple[frozenset[str], ...]
+    core_classes: frozenset[int]
+    preset_classes: frozenset[int]
+    floor: float
+
+
+def famous_tokens_mode(mode: str | None = None) -> str:
+    """유명 예외 낱말의 판 — 인자 > MARKLENS_FAMOUS_TOKENS > registry."""
+    value = (mode if mode is not None else os.environ.get(ENV_FAMOUS_TOKENS, "")).strip().lower()
+    value = value or FAMOUS_TOKENS_REGISTRY
+    if value not in FAMOUS_TOKENS_MODES:
+        choices = "·".join(FAMOUS_TOKENS_MODES)
+        raise ValueError(f"{ENV_FAMOUS_TOKENS} 는 {choices} 중 하나 (받은 값: {value!r})")
+    return value
+
+
+def read_famous_tokens(path: str | os.PathLike[str] | None = None
+                       ) -> tuple[frozenset[str], dict[str, tuple[FamousIndustry, ...]]]:
+    """famous_tokens.json → (유명 낱말, 낱말 → 그 낱말을 가진 브랜드의 업종들)."""
+    data = json.loads(Path(path or DEFAULT_FAMOUS_TOKENS_PATH).read_text(encoding="utf-8"))
+    if data.get("version") != FAMOUS_TOKENS_VERSION:
+        raise ValueError(f"famous_tokens: version 은 {FAMOUS_TOKENS_VERSION} 이어야 합니다")
+    floor = float(data["goods_floor"])
+    industries = {
+        name: FamousIndustry(
+            brand=name,
+            goods_sets=tuple(frozenset(codes) for codes in item["이름_일치_업종"]),
+            core_classes=frozenset(int(c) for c in item["핵심_류"]),
+            preset_classes=frozenset(int(c) for c in item["업종_세트_류"]),
+            floor=floor)
+        for name, item in data["brands"].items()}
+    tokens: dict[str, tuple[FamousIndustry, ...]] = {}
+    for token, rows in data["tokens"].items():
+        names = sorted({row["브랜드"] for row in rows})
+        tokens[token] = tuple(industries[name] for name in names)
+    return frozenset(tokens), tokens
+
+
+@dataclass(frozen=True, slots=True)
+class QueryClassTables:
+    """판정 업종(유사군 코드)의 류를 정하는 표 — 서비스의 유명 상표 확인이 질의의 류를 정할 때와
+    같은 것(src.famous_runtime.preset_tables·representative_classes): 업종 세트마다 유사군 코드·
+    지정상품의 류, 유사군 코드마다 대표 류."""
+
+    codes_of: dict[str, tuple[str, ...]]
+    classes_of: dict[str, tuple[int, ...]]
+    representative: dict[str, int]
+
+
+def representative_classes(goods_map) -> dict[str, int]:
+    """유사군 코드 → 대표 류(변환표에서 그 코드가 붙은 상품이 가장 많은 류, 같으면 작은 번호) —
+    src.famous_runtime.representative_classes 와 같은 식(그쪽이 이 모듈을 불러 여기 둔다)."""
+    counts: dict[str, dict[int, int]] = {}
+    for entry in goods_map.entries:
+        for code in entry.similarity_codes:
+            count = counts.setdefault(code, {})
+            count[int(entry.nice_class)] = count.get(int(entry.nice_class), 0) + 1
+    return {code: min(count, key=lambda nice: (-count[nice], nice))
+            for code, count in counts.items()}
+
+
+def query_class_tables(goods_map, presets=None) -> QueryClassTables:
+    """변환표·업종 세트 → 판정 업종의 류를 정하는 표(presets 를 주지 않으면 기본 업종 세트 파일 —
+    엔진이 유명 상표 확인에 넘기는 것과 같은 goods_map.load_business_presets)."""
+    if presets is None:
+        from .goods_map import load_business_presets
+
+        presets = load_business_presets(goods_map)
+    codes_of = {preset.id: tuple(sorted({code for good in preset.goods
+                                         for code in good.similarity_codes}))
+                for preset in presets.presets}
+    classes_of = {preset.id: tuple(sorted({good.nice_class for good in preset.goods
+                                           if good.nice_class}))
+                  for preset in presets.presets}
+    return QueryClassTables(codes_of, classes_of, representative_classes(goods_map))
+
+
+def query_classes(goods: Iterable[str], tables: QueryClassTables | None,
+                  code_classes: dict[str, frozenset[int]]) -> frozenset[int]:
+    """판정 업종의 류 — 서비스의 유명 상표 확인(src.famous_runtime.classes_from_codes)과 같게: 코드
+    집합이 어느 업종 세트의 코드와 같으면 그 세트의 지정상품 류, 아니면 코드마다 대표 류의 합집합.
+    표가 없으면(변환표 없이 적재) 그 판정 모듈이 질의의 류를 받지 못했을 때처럼 코드가 붙은 상품의
+    류 전부(src.famous_check.goods_classes)."""
+    wanted = sorted({str(code).strip().upper() for code in goods or () if str(code).strip()})
+    if tables is None:
+        return frozenset(k for code in wanted for k in code_classes.get(code, ()))
+    same = [preset for preset, codes in tables.codes_of.items() if list(codes) == wanted]
+    if same:
+        return frozenset(nice for preset in same for nice in tables.classes_of[preset])
+    return frozenset(tables.representative[code] for code in wanted
+                     if code in tables.representative)
+
+
+def famous_overlap(goods: frozenset[str], industry: FamousIndustry,
+                   code_classes: dict[str, frozenset[int]],
+                   classes: frozenset[int] | None = None) -> bool | None:
+    """판정 업종(유사군)과 브랜드 업종이 겹치는가 — 유명 상표 확인이 설명적 사용 예외를 가를 때의
+    업종 겹침(src.famous_check._overlap)과 같은 계산(그 모듈은 잠겨 있어 여기 같은 식을 둔다):
+    35류뿐인 유사군 코드를 양쪽에서 빼고(판정 업종의 류와 브랜드 업종 세트의 류가 둘 다 35류뿐이면
+    그대로) 이름 일치용 업종 가운데 유사군 겹침(자카드)이 하한 이상인 것이 있거나, 판정 업종의 류
+    (35류 뺌)와 핵심 류가 하나라도 같으면 겹침. classes = 판정 업종의 류(query_classes — 서비스의
+    유명 상표 확인과 같은 표로 정한 것; 없으면 코드가 붙은 상품의 류 전부). 판정 업종이 없으면
+    None(겹침을 모름)."""
+    if not goods:
+        return None
+    retail = frozenset({RETAIL_CLASS})
+    if classes is None:
+        classes = query_classes(goods, None, code_classes)
+    keep_retail = (bool(classes) and classes <= retail and bool(industry.preset_classes)
+                   and industry.preset_classes <= retail)
+
+    def without_retail(codes: Iterable[str]) -> frozenset[str]:
+        return frozenset(code for code in codes if code_classes.get(code) != retail)
+
+    query = goods if keep_retail else without_retail(goods)
+    value = 0.0
+    if query:
+        for codes in industry.goods_sets:
+            other = codes if keep_retail else without_retail(codes)
+            if query and other:
+                value = max(value, len(query & other) / len(query | other))
+    if value >= industry.floor:
+        return True
+    if (classes - retail) & industry.core_classes:
+        return True
+    return False
+
+
 def famous_tokens(path: Path | None = DEFAULT_FAMOUS_PATH) -> frozenset[str]:
-    """유명 브랜드 토큰: 브랜드표 키·값 + famous_brands.txt 출원인명의 상호 핵심 토큰(첫 토큰,
-    회사 형태·국적 표기는 건너뜀). 읽는 줄은 famous_token_lines."""
+    """옛 유명 브랜드 토큰(2026-10-12 — 되돌리기 MARKLENS_FAMOUS_TOKENS=legacy): 브랜드표 키·값 +
+    famous_brands.txt 출원인명의 상호 핵심 토큰(첫 토큰, 회사 형태·국적 표기는 건너뜀). 읽는 줄은
+    famous_token_lines. v1.4.9 의 목록은 read_famous_tokens."""
     tokens: set[str] = set(KOREAN_BRAND_ROMANIZATION) | set(KOREAN_BRAND_ROMANIZATION.values())
     if path is not None and Path(path).exists():
         for line in famous_token_lines(Path(path).read_text(encoding="utf-8")):
@@ -493,6 +648,8 @@ class Distinctiveness:
         stats: dict[str, tuple[int, int]],
         *,
         famous: Iterable[str] = (),
+        famous_industries: dict[str, tuple[FamousIndustry, ...]] | None = None,
+        class_tables: QueryClassTables | None = None,
         goods_names: GoodsNameIndex | None = None,
         code_classes: dict[str, frozenset[int]] | None = None,
         theta: float = THETA,
@@ -503,6 +660,11 @@ class Distinctiveness:
     ) -> None:
         self.stats = {token: (int(a), int(n)) for token, (a, n) in stats.items()}
         self.famous = frozenset(famous)
+        # 겹침 규칙(§10)에 쓰는 낱말별 브랜드 업종 — None 이면 규칙 없음(옛 목록·유명 상표 확인의
+        # 35류 뺀 사본)
+        self.famous_industries = famous_industries
+        # 겹침 규칙의 판정 업종 류를 정하는 표(서비스의 유명 상표 확인과 같은 것 — 없으면 류 전부)
+        self.class_tables = class_tables
         self.overrides = frozenset(overrides)  # 사람 검토가 약한 토큰에서 뺀 것 → 1.0
         self.goods_names: GoodsNameIndex = goods_names or {}
         self.code_classes = code_classes or {}
@@ -532,7 +694,8 @@ class Distinctiveness:
 
         famous_exception=False 면 유명 브랜드 예외(1.0 고정)를 건너뛰고 나머지 판정을 그대로 한다 —
         유명 상표 확인 단계(src.famous_check)가 "유명하지 않았다면 이 낱말이 그 업종에서 식별력이
-        있는가"를 볼 때 쓴다. 기본 True 는 지금까지의 판정과 같다."""
+        있는가"를 볼 때 쓴다. 기본 True 는 유명 예외를 쓴다 — 겹침 규칙(§10)이 있으면 그 규칙에
+        걸린 낱말은 평소 판정."""
         token = unicodedata.normalize("NFKC", str(token or "")).casefold().strip()
         goods = frozenset(c.strip().upper() for c in (goods_codes or ()) if c and c.strip())
         key = (token, goods) if famous_exception else (token, goods, False)
@@ -549,6 +712,8 @@ class Distinctiveness:
         if not token:
             return TokenJudgement(token, 0.0, ("빈 토큰",))
         if famous_exception and token in self.famous:
+            if self.famous_industries is not None and goods and self._famous_withheld(token, goods):
+                return self._judge_uncached(token, goods, False)
             return TokenJudgement(token, 1.0, ("유명 브랜드",))
         reasons: list[str] = []
         descriptive = DESCRIPTIVE_TERMS if self.descriptive is None else self.descriptive
@@ -601,6 +766,27 @@ class Distinctiveness:
         if not reasons:
             reasons.append("조어")
         return TokenJudgement(token, round(score, 4), tuple(reasons))
+
+    def _famous_withheld(self, token: str, goods: frozenset[str]) -> bool:
+        """겹침 규칙(§10): 유명 예외 없이 판정 업종에서 보통명칭(1호)·기술적 표장(3호)이라 식별력이
+        없고, 그 낱말을 가진 브랜드 가운데 판정 업종과 업종이 겹치는 브랜드가 없으면 True(유명
+        예외를 쓰지 않는다). 그 밖의 사유(지명·흔한 성·간단한 표장·다수 등록·일반어)로 약하면
+        False."""
+        base = self.judge(token, goods, famous_exception=False)
+        if base.score >= self.theta or not any(
+                reason.startswith(FAMOUS_DESCRIPTIVE_REASONS) for reason in base.reasons):
+            return False
+        industries = (self.famous_industries or {}).get(token, ())
+        classes = query_classes(goods, self.class_tables, self.code_classes)
+        return not any(famous_overlap(goods, industry, self.code_classes, classes)
+                       for industry in industries)
+
+    def famous_withheld(self, token: str, goods_codes: Iterable[str] | None = None) -> bool:
+        """이 업종에서 겹침 규칙으로 유명 예외를 쓰지 않는 유명 낱말인가(보고·시험용)."""
+        token = unicodedata.normalize("NFKC", str(token or "")).casefold().strip()
+        goods = frozenset(c.strip().upper() for c in (goods_codes or ()) if c and c.strip())
+        return (token in self.famous and self.famous_industries is not None and bool(goods)
+                and self._famous_withheld(token, goods))
 
     def token_score(self, token: str, goods_codes: Iterable[str] | None = None) -> float:
         return self.judge(token, goods_codes).score
@@ -945,33 +1131,49 @@ def read_stats(path: Path) -> dict[str, tuple[int, int]]:
 
 def build(
     stats: dict[str, tuple[int, int]], *, goods_map=None, famous: Iterable[str] | None = None,
+    famous_industries: dict[str, tuple[FamousIndustry, ...]] | None = None,
+    famous_mode: str | None = None, class_tables: QueryClassTables | None = None,
     theta: float = THETA, theta_a: int = THETA_A, theta_n: int = THETA_N,
     overrides: Iterable[str] | None = None,
 ) -> Distinctiveness:
+    """famous 를 주면 그 낱말(겹침 규칙은 famous_industries 를 줄 때만), 주지 않으면 famous_mode
+    (없으면 MARKLENS_FAMOUS_TOKENS) 의 목록 — registry 는 famous_tokens.json 과 겹침 규칙, legacy 는
+    옛 목록과 규칙 없음. 겹침 규칙이 있고 변환표를 주면 판정 업종의 류를 정하는 표(class_tables —
+    없으면 변환표와 기본 업종 세트에서)를 함께 둔다."""
     goods_names, code_classes = goods_index(goods_map) if goods_map is not None else ({}, {})
+    if famous is None:
+        if famous_tokens_mode(famous_mode) == FAMOUS_TOKENS_LEGACY:
+            famous, famous_industries = famous_tokens(), None
+        else:
+            famous, famous_industries = read_famous_tokens()
+    if class_tables is None and famous_industries is not None and goods_map is not None:
+        class_tables = query_class_tables(goods_map)
     return Distinctiveness(
-        stats, famous=famous_tokens() if famous is None else famous, goods_names=goods_names,
+        stats, famous=famous, famous_industries=famous_industries, class_tables=class_tables,
+        goods_names=goods_names,
         code_classes=code_classes, theta=theta, theta_a=theta_a, theta_n=theta_n,
         overrides=read_weak_overrides() if overrides is None else overrides,
     )
 
 
 @functools.lru_cache(maxsize=4)
-def _load_cached(path_text: str, with_goods: bool) -> Distinctiveness:
+def _load_cached(path_text: str, with_goods: bool, famous_mode: str) -> Distinctiveness:
     goods_map = None
     if with_goods:
         from .goods_map import load_goods_map
 
         goods_map = load_goods_map()
-    return build(read_stats(Path(path_text)), goods_map=goods_map)
+    return build(read_stats(Path(path_text)), goods_map=goods_map, famous_mode=famous_mode)
 
 
 def load_distinctiveness(
-    path: str | os.PathLike[str] | None = None, *, with_goods: bool = True
+    path: str | os.PathLike[str] | None = None, *, with_goods: bool = True,
+    famous_tokens: str | None = None,
 ) -> Distinctiveness:
     """기본 통계 파일(또는 MARKLENS_DISTINCTIVENESS_STATS)과 변환표로 모델을 적재한다(프로세스
-    캐시)."""
-    return _load_cached(str(resolve_stats_path(path)), with_goods)
+    캐시). famous_tokens = 유명 예외 낱말의 판(registry·legacy — 없으면 MARKLENS_FAMOUS_TOKENS)."""
+    return _load_cached(str(resolve_stats_path(path)), with_goods,
+                        famous_tokens_mode(famous_tokens))
 
 
 def token_score(token: str, goods_codes: Iterable[str] | None = None) -> float:

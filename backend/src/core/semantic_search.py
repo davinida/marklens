@@ -153,7 +153,7 @@ def reset() -> None:
 
 def _distinct():
     """식별력 모델 — 엔진(multi_search)과 같은 함수·인자(프로세스 캐시라 같은 객체)."""
-    return load_distinctiveness(with_goods=True)
+    return load_distinctiveness(with_goods=True, famous_tokens=config.FAMOUS_TOKENS)
 
 
 def _labse_entries(records: list[dict]) -> tuple[list[SemanticEntry], int, list[str]]:

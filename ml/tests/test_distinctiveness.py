@@ -451,6 +451,7 @@ def test_famous_token_lines_reads_token_section_only():
     assert dx.famous_token_lines(text) == ["삼성전자주식회사", "오리온"]
     old = "주식회사 앤하우스  # 메가\n# x\n샤넬\n"
     assert dx.famous_token_lines(old) == ["주식회사 앤하우스", "샤넬"]
-    famous = dx.famous_tokens()
-    assert len(famous) == 257  # 2026-10-12 목록 그대로
-    assert "앤하우스" in famous and "다이닝브랜즈그룹" not in famous
+    legacy = dx.famous_tokens()  # 되돌리기(MARKLENS_FAMOUS_TOKENS=legacy)의 옛 목록 — 그대로 둔다
+    assert len(legacy) == 257 and "앤하우스" in legacy and "다이닝브랜즈그룹" not in legacy
+    famous, _ = dx.read_famous_tokens()  # v1.4.9 — 유명 상표 등록부의 표기로 만든 목록
+    assert len(famous) == 129 and "앤하우스" not in famous and {"starbucks", "스타벅스"} <= famous
