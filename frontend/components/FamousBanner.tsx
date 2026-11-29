@@ -96,7 +96,7 @@ export function famousBannerText(
       if (match.basis === BASIS_OCR) {
         const text = present(match.matched_text) ?? notation;
         return {
-          title: `이미지 속 글자 '${text}'${josaIGa(text)} 널리 알려진 상표 '${brand}'${josaWaGwa(brand)} 같거나 거의 같아요`,
+          title: `로고 속 글자 '${text}'${josaIGa(text)} 널리 알려진 상표 '${brand}'${josaWaGwa(brand)} 같거나 거의 같아요`,
           body,
         };
       }

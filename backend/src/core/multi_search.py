@@ -133,19 +133,21 @@ CONTRIBUTION_KEYS = ("X1", "X2", "X3", "X4", "요부")
 CAVEAT_FIGURE_LOW_DATA = ("로고 파일끼리 비교한 결과예요. 도형 유사는 검증 데이터가 적어 "
                           "참고용이에요")
 CAVEAT_PHOTO_QUERY = "사진으로 보여요 — 로고 파일을 올리면 외관 비교가 더 정확해요"
-CAVEAT_NO_IMAGE = "이미지가 없어 외관(이미지) 축은 비교하지 않았어요"
-CAVEAT_NO_NAME = "상표명이 없어 호칭·철자·관념 축은 비교하지 않았어요"
-CAVEAT_NO_PRONUNCIATION = "입력 상표명에 호칭이 없어(기호·한자만) 호칭 축은 비교하지 않았어요"
-CAVEAT_NO_MEANING = "입력 상표명에 사전적 의미가 없어(조어) 관념 축은 비교하지 않았어요"
-CAVEAT_NO_GOODS = "지정상품이 없어 상품 견련성은 비교하지 않았어요"
-CAVEAT_GOODS_COVERAGE = "비교 대상 중 지정상품 정보가 있는 상표는 {with_goods}/{total}건이에요"
-CAVEAT_GOODS_ONLY = ("지정상품만으로는 유사군이 겹치는 상표를 나열할 뿐 "
-                     "표장 유사는 비교하지 않았어요")
-CAVEAT_OCR_FALLBACK = ("이미지에서 글자를 읽지 못해 유형을 {type}{ro} 두었어요. "
+CAVEAT_NO_IMAGE = "로고가 없어서 로고 모양은 비교하지 않았어요"
+CAVEAT_NO_NAME = "상표 이름이 없어서 발음·철자·뜻은 비교하지 않았어요"
+CAVEAT_NO_PRONUNCIATION = "상표 이름이 기호나 한자뿐이라 발음은 비교하지 않았어요"
+CAVEAT_NO_MEANING = "상표 이름이 사전에 없는 지어낸 말이라 뜻은 비교하지 않았어요"
+CAVEAT_NO_GOODS = "업종을 고르지 않아서 업종이 겹치는지는 비교하지 않았어요"
+CAVEAT_GOODS_COVERAGE = ("비교한 상표 {total}건 가운데 업종 정보가 있는 것은 "
+                         "{with_goods}건이에요")
+CAVEAT_GOODS_ONLY = ("업종만 넣으면 업종이 겹치는 상표를 보여 줄 뿐이에요. "
+                     "이름이나 로고가 닮았는지는 비교하지 않았어요")
+CAVEAT_OCR_FALLBACK = ("로고에서 글자를 읽지 못해서 유형을 {type}{ro} 봤어요. "
                        "아니면 유형을 고쳐 주세요")
 CAVEAT_NO_CANDIDATES = "비교할 후보가 없어요 — 안전하다는 뜻이 아니에요"
-CAVEAT_X3_DISABLED = "관념 축이 꺼져 있어(MARKLENS_X3_ENABLED=0) 관념 유사도는 비교하지 않았어요"
-CAVEAT_NAME_SUGGESTED = ("이미지에서 '{text}'를 읽었어요 — 상표명으로 넣으면 호칭·철자·관념도 "
+# 설정 이름(MARKLENS_X3_ENABLED=0)은 화면 문장에 넣지 않는다 — 로그와 문서에만
+CAVEAT_X3_DISABLED = "뜻 비교가 꺼져 있어서 뜻은 비교하지 않았어요"
+CAVEAT_NAME_SUGGESTED = ("로고에서 '{text}'{eul} 읽었어요 — 상표 이름으로 넣으면 발음·철자·뜻도 "
                          "비교해요")
 GOODS_CODE_PATTERN = re.compile(r"^[GS]\d{4,6}$")  # 유사군 코드 형식(G/S + 숫자 4~6자리)
 NAMELESS_FLOOR = "nameless_floor"  # 이름 있는 이미지 질의에서 로고만 판단의 등급이 쓰였다
@@ -640,6 +642,13 @@ def unavailable_reason() -> str | None:
 
 
 # ---- 유형·caveat --------------------------------------------------------------------------------
+
+
+def _particle_eul(word: str) -> str:
+    """'을/를' 조사 — 받침이 있으면 '을'. 한글 음절로 끝나지 않으면(영문·숫자) '를'(화면의 조사
+    규칙 frontend/lib/josa.ts 와 같다)."""
+    code = ord(word.strip()[-1]) if word and word.strip() else 0
+    return "을" if 0xAC00 <= code <= 0xD7A3 and (code - 0xAC00) % 28 else "를"
 
 
 def _particle_ro(word: str) -> str:
@@ -1314,7 +1323,8 @@ def multi_search(
     if query_type.type in rm.FIGURE_FAMILY:
         caveats.append((model.get("figure_rule") or {}).get("caveat") or CAVEAT_FIGURE_LOW_DATA)
     if query_type.suggested_name:
-        caveats.append(CAVEAT_NAME_SUGGESTED.format(text=query_type.suggested_name))
+        read = query_type.suggested_name
+        caveats.append(CAVEAT_NAME_SUGGESTED.format(text=read, eul=_particle_eul(read)))
     if pooled.ocr_fallback:
         label = mt.display_type(query_type.type)
         caveats.append(CAVEAT_OCR_FALLBACK.format(type=label, ro=_particle_ro(label)))

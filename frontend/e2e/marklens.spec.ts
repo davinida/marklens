@@ -19,7 +19,7 @@ function buildSearchV2Result(options: { x4?: number | null; nice_classes?: numbe
       grade: "안전",
       prob: 0.04,
       pattern,
-      caveats: ["이미지가 없어 외관(이미지) 축은 비교하지 않았어요"],
+      caveats: ["로고가 없어서 로고 모양은 비교하지 않았어요"],
       query_type: { type: "문자", source: "fallback", detail: null, suggested_name: null },
       visual_status: null,
     },
@@ -124,7 +124,7 @@ const SEMANTIC_RESULT = {
   params: { top_k: 5, min_score: 0.55 },
   threshold: 0.55,
   axis: "X3",
-  note: "관념(의미) 유사도만 반영한 참고 정보",
+  note: "관념(뜻) 유사도만 반영한 참고 정보",
   model: "e2e-fixture",
 };
 
@@ -314,7 +314,7 @@ test("cropped upload renders a mocked same-origin search result", async ({ page 
   await expect(
     page.getByRole("img", { name: "상표 이미지 없음" }).first(),
   ).toBeVisible();
-  await expect(page.getByText("이미지가 없어 외관(이미지) 축은 비교하지 않았어요")).toBeVisible();
+  await expect(page.getByText("로고가 없어서 로고 모양은 비교하지 않았어요")).toBeVisible();
   expect(searchRequest).toEqual({
     contentType: expect.stringContaining("multipart/form-data; boundary="),
     token: "dev-bypass",
@@ -361,11 +361,11 @@ test("name evidence opens and remains visible in the result dashboard", async ({
   await expect(page.getByText("동일 명칭 등록", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: /BBQ/ })).toBeVisible();
   await expect(
-    page.getByRole("heading", { name: "발음(호칭)이 비슷한 등록상표" }),
+    page.getByRole("heading", { name: "발음이 비슷한 등록상표" }),
   ).toBeVisible();
-  await expect(page.getByText("X1 호칭 유사도 · DB 1건 대상 · 참고 정보")).toBeVisible();
-  await expect(page.getByRole("heading", { name: "관념 유사 후보" })).toBeVisible();
-  await expect(page.getByText("X3 관념 유사도 · DB 1건 대상 · 참고 정보")).toBeVisible();
+  await expect(page.getByText("X1 호칭(발음) 유사도 · DB 1건 대상 · 참고 정보")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "뜻이 비슷한 후보" })).toBeVisible();
+  await expect(page.getByText("X3 관념(뜻) 유사도 · DB 1건 대상 · 참고 정보")).toBeVisible();
   await expect(page.getByText("82%")).toBeVisible();
 
   await page.getByRole("button", { name: /BBQ/ }).click();
@@ -383,7 +383,7 @@ test("name evidence opens and remains visible in the result dashboard", async ({
   // 결과 화면은 v2(API 계약 v2) — 이름 확인·발음·관념 근거는 입력 화면(위에서 이미 확인)에만
   // 남고, 결과 화면은 후보마다 호칭(X1) 축 값으로 같은 이름이 반영됐음을 보여준다.
   await expect(page.getByTestId("overall-grade")).toHaveText("안전");
-  await expect(page.getByText("호칭 30%")).toBeVisible();
+  await expect(page.getByText("호칭(발음) 30%")).toBeVisible();
   await expectNoHorizontalOverflow(page);
 });
 
@@ -422,7 +422,7 @@ test("selected goods survive the search and appear in the result summary", async
     });
   });
 
-  const picker = page.getByRole("combobox", { name: "지정상품 검색" });
+  const picker = page.getByRole("combobox", { name: "업종 검색" });
   await picker.fill("커피");
   await page.getByRole("option", { name: /^커피 제30류/ }).click();
   await page.getByRole("option", { name: /커피전문점업/ }).click();
@@ -442,9 +442,9 @@ test("selected goods survive the search and appear in the result summary", async
   await expect(page.getByTestId("overall-grade")).toHaveText("안전");
   expect(searchBody).toContain("G0502");
   expect(searchBody).toContain("S120602");
-  await expect(page.getByText("상품 50%")).toBeVisible();
+  await expect(page.getByText("지정상품(업종) 50%")).toBeVisible();
   await page.getByRole("button").filter({ hasText: "이모지로고" }).click();
-  await expect(page.getByText(/지정상품 유사군 G0502/)).toBeVisible();
+  await expect(page.getByText(/지정상품\(업종\) 유사군 G0502/)).toBeVisible();
   await expectNoHorizontalOverflow(page);
 });
 
@@ -471,7 +471,7 @@ test("a business preset adds three goods that show up in the result summary", as
     });
   });
 
-  await page.getByRole("combobox", { name: "지정상품 검색" }).fill("카페");
+  await page.getByRole("combobox", { name: "업종 검색" }).fill("카페");
   const card = page.getByRole("region", { name: "카페 업종 세트" });
   await expect(card).toBeVisible();
   // 카드 등장 애니메이션(.rise transform)이 켜진 상태에서도 드롭다운이 다음 카드 위에 그려진다
@@ -512,7 +512,7 @@ test("a business preset adds three goods that show up in the result summary", as
   for (const code of ["G0301", "G0502", "S120602", "S2005"]) {
     expect(searchBody).toContain(code);
   }
-  await expect(page.getByText("상품 75%")).toBeVisible();
+  await expect(page.getByText("지정상품(업종) 75%")).toBeVisible();
   await expectNoHorizontalOverflow(page);
 });
 
@@ -586,7 +586,7 @@ test("a famous mark name with clothing goods shows the famous banner and the flo
   });
 
   await page.getByRole("textbox", { name: "상표 이름" }).fill("스타벅스");
-  await page.getByRole("combobox", { name: "지정상품 검색" }).fill("의류");
+  await page.getByRole("combobox", { name: "업종 검색" }).fill("의류");
   await page.getByRole("option", { name: /^의류 제25류/ }).click();
   await expect(page.getByRole("button", { name: "의류 제거" })).toBeVisible();
   await page.getByRole("button", { name: "비슷한 상표 찾아보기" }).click();
@@ -656,7 +656,7 @@ test("a name made only of descriptive words shows the notice and lets the user t
 
   const nameField = page.getByRole("textbox", { name: "상표 이름" });
   await nameField.fill("맛있는 커피 전문점");
-  await page.getByRole("combobox", { name: "지정상품 검색" }).fill("카페");
+  await page.getByRole("combobox", { name: "업종 검색" }).fill("카페");
   await page
     .getByRole("region", { name: "카페 업종 세트" })
     .getByRole("button", { name: "3개 모두 추가" })
@@ -835,7 +835,7 @@ test("a look-alike mark in a different business is marked on its card, next to t
   });
 
   await page.getByRole("textbox", { name: "상표 이름" }).fill("블루핸즈");
-  await page.getByRole("combobox", { name: "지정상품 검색" }).fill("카페");
+  await page.getByRole("combobox", { name: "업종 검색" }).fill("카페");
   await page
     .getByRole("region", { name: "카페 업종 세트" })
     .getByRole("button", { name: "3개 모두 추가" })
@@ -909,7 +909,7 @@ test("a logo-only search invites the user to add the name read from the logo, ke
   });
   // 로고만 넣은 검색의 응답 — 로고에서 읽은 글자(suggested_name)와 사진 안내가 주의 문구로 함께 온다.
   const nameSuggested =
-    "이미지에서 'BLUhands'를 읽었어요 — 상표명으로 넣으면 호칭·철자·관념도 비교해요";
+    "로고에서 'BLUhands'를 읽었어요 — 상표 이름으로 넣으면 발음·철자·뜻도 비교해요";
   const photo = "사진으로 보여요 — 로고 파일을 올리면 외관 비교가 더 정확해요";
   const base = buildSearchV2Result({ x4: 0.5, nice_classes: [43] });
   const result = {
@@ -917,7 +917,7 @@ test("a logo-only search invites the user to add the name read from the logo, ke
     overall: {
       ...base.overall,
       pattern: "noname:x2_whole+x4",
-      caveats: ["상표명이 없어 호칭·철자·관념 축은 비교하지 않았어요", nameSuggested, photo],
+      caveats: ["상표 이름이 없어서 발음·철자·뜻은 비교하지 않았어요", nameSuggested, photo],
       query_type: {
         type: "결합-도형요부",
         source: "ocr",
@@ -937,7 +937,7 @@ test("a logo-only search invites the user to add the name read from the logo, ke
     });
   });
 
-  const picker = page.getByRole("combobox", { name: "지정상품 검색" });
+  const picker = page.getByRole("combobox", { name: "업종 검색" });
   await picker.fill("커피");
   await page.getByRole("option", { name: /^커피 제30류/ }).click();
   await chooseLogo(page);
@@ -957,9 +957,9 @@ test("a logo-only search invites the user to add the name read from the logo, ke
   await expect(page.getByTestId("photo-notice")).toHaveText(photo);
   await expect(page.getByText(photo)).toHaveCount(1);
   // 같은 내용의 기존 줄은 보이지 않는다
-  await expect(page.getByRole("button", { name: /상표명으로 넣기/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /상표 이름으로 넣기/ })).toHaveCount(0);
   await expect(page.getByText(nameSuggested)).toHaveCount(0);
-  await expect(page.getByText("상표명이 없어 호칭·철자·관념 축은 비교하지 않았어요")).toBeVisible();
+  await expect(page.getByText("상표 이름이 없어서 발음·철자·뜻은 비교하지 않았어요")).toBeVisible();
   const order = await page.evaluate(() => {
     const top = (id: string) =>
       document.querySelector(`[data-testid="${id}"]`)!.getBoundingClientRect().top;
@@ -983,7 +983,7 @@ test("a logo-only search invites the user to add the name read from the logo, ke
   await expect(page.getByRole("img", { name: "선택한 로고 미리보기" })).toBeVisible();
   await expect(page.getByRole("button", { name: "커피 제거" })).toBeVisible();
   await expect(
-    page.getByText("이미지에서 읽은 글자예요 — 틀린 부분이 있으면 고쳐 주세요."),
+    page.getByText("로고에서 읽은 글자예요 — 틀린 부분이 있으면 고쳐 주세요."),
   ).toBeVisible();
   expect(searches).toBe(1);
   await expectNoHorizontalOverflow(page);

@@ -21,7 +21,7 @@ class SemanticSearchRequest(BaseModel):
     @classmethod
     def _reject_blank(cls, value: str) -> str:
         if not value.strip():
-            raise ValueError("상표명이 비어 있어요.")
+            raise ValueError("상표 이름이 비어 있어요.")
         return value
 
 
@@ -67,5 +67,5 @@ class SemanticSearchResponse(BaseModel):
     params: SemanticSearchParams
     threshold: float = Field(..., description="후보 점수 하한(params.min_score 와 같음)")
     axis: str = "X3"
-    note: str = "관념(의미) 유사도만 반영한 참고 정보"
+    note: str = "관념(뜻) 유사도만 반영한 참고 정보"
     model: str = Field("", description="임베딩 모델 이름(가짜 임베더는 'fake')")

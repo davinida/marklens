@@ -193,7 +193,7 @@ describe("SemanticSearchResponseSchema", () => {
       params: { top_k: 5, min_score: 0.5 },
       threshold: 0.5,
       axis: "X3",
-      note: "관념(의미) 유사도만 반영한 참고 정보",
+      note: "관념(뜻) 유사도만 반영한 참고 정보",
       model: "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
       extra_field: "ignored but kept",
     });

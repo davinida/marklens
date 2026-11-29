@@ -36,12 +36,12 @@ from src.axes.pair_axes import clean_input_name  # noqa: E402
 logger = logging.getLogger(__name__)
 
 AXIS = "X3"
-NOTE = "관념(의미) 유사도만 반영한 참고 정보"
-NOTE_NO_MEANING = "관념 없음(조어)"
+NOTE = "관념(뜻) 유사도만 반영한 참고 정보"
+NOTE_NO_MEANING = "뜻 없음(조어)"
 TOP_K_MAX = 5  # 반환 상한(작업 명세)
 TOP_K_DEFAULT = TOP_K_MAX
 DISABLED_REASON = (
-    "MARKLENS_X3_ENABLED=0 — 관념 유사도 검색이 꺼져 있어요(기동 시 임베딩 캐시 생략)."
+    "MARKLENS_X3_ENABLED=0 — 뜻 유사도 검색이 꺼져 있어요(기동 시 임베딩 캐시 생략)."
 )
 
 
@@ -167,7 +167,7 @@ def load_all() -> SemanticState:
     except Exception:
         reset()
         state.enabled = True
-        state.error = "관념 임베딩 모델을 불러오지 못했습니다(서버 로그 참조)."
+        state.error = "뜻 임베딩 모델을 불러오지 못했습니다(서버 로그 참조)."
         logger.exception("X3 관념 캐시 실패 — /semantic-search 는 503")
         return state
     state.entries = entries
@@ -199,7 +199,7 @@ def _ensure_fresh() -> None:
             return
         load_all()
         if not state.ready:
-            raise RuntimeError(state.error or "관념 유사도 캐시가 준비되지 않았어요.")
+            raise RuntimeError(state.error or "뜻 유사도 캐시가 준비되지 않았어요.")
 
 
 def _scores(query_vector: np.ndarray) -> np.ndarray:
@@ -218,7 +218,7 @@ def search(name: str, top_k: int, min_score: float) -> SemanticSearchResult:
     R-P1-6)."""
     query = clean_input_name(name)
     if not query:
-        raise ValueError("상표명이 비어 있어요.")
+        raise ValueError("상표 이름이 비어 있어요.")
     if not state.enabled:
         raise RuntimeError(state.error or DISABLED_REASON)
     _ensure_fresh()

@@ -240,7 +240,7 @@ export async function searchSemantic(
   if (!parsed.success) {
     throw new ApiError(
       502,
-      "관념 유사도 서비스의 응답 형식이 예상과 달라 결과를 표시할 수 없어요.",
+      "뜻 유사도 서비스의 응답 형식이 예상과 달라 결과를 표시할 수 없어요.",
       response.headers.get("x-request-id"),
     );
   }

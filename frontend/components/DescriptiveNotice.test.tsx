@@ -614,10 +614,10 @@ describe("설명적 이름 안내 — 분류 문구", () => {
       "흔한 성·이름": "흔한 성이나 흔히 쓰는 이름이에요",
       "짧고 흔한 글자": "너무 짧거나 흔한 글자·숫자예요",
     });
-    expect(CATEGORY_OTHER_TEXT).toBe("식별력이 약한 말이에요");
-    expect(categoryText("그 밖")).toBe("식별력이 약한 말이에요");
-    expect(categoryText("앞으로 생길 분류")).toBe("식별력이 약한 말이에요");
-    expect(categoryText(null)).toBe("식별력이 약한 말이에요");
+    expect(CATEGORY_OTHER_TEXT).toBe("누구나 쓰는 말이에요");
+    expect(categoryText("그 밖")).toBe("누구나 쓰는 말이에요");
+    expect(categoryText("앞으로 생길 분류")).toBe("누구나 쓰는 말이에요");
+    expect(categoryText(null)).toBe("누구나 쓰는 말이에요");
     expect(tipExample("커피")).toBe("예: '○○ 커피'처럼요.");
     expect(NOTICE_TEXT.bigTitle).toBe(TITLE);
     expect(NOTICE_TEXT.wholeName).toBe(WHOLE_NAME);

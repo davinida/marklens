@@ -17,7 +17,7 @@ export const CATEGORY_TEXT: Record<string, string> = {
   "짧고 흔한 글자": "너무 짧거나 흔한 글자·숫자예요",
 };
 /** "그 밖"과 모르는 분류 */
-export const CATEGORY_OTHER_TEXT = "식별력이 약한 말이에요";
+export const CATEGORY_OTHER_TEXT = "누구나 쓰는 말이에요";
 /**
  * 큰 안내를 띄우는 분류 — "흔히 쓰는 말"(통계로 약해진 낱말)과 "그 밖"은 들지 않는다. 모든 낱말이
  * 식별력 없는 말이어도 이 분류의 낱말이 하나도 없으면(흔히 쓰는 말뿐이면) 작은 안내로 보인다.

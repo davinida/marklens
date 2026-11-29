@@ -22,7 +22,7 @@ class PhoneticSearchRequest(BaseModel):
     @classmethod
     def _reject_blank(cls, value: str) -> str:
         if not value.strip():
-            raise ValueError("상표명이 비어 있어요.")
+            raise ValueError("상표 이름이 비어 있어요.")
         return value
 
 

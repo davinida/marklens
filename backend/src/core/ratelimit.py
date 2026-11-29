@@ -28,10 +28,10 @@ _UNIT_KO = {"second": "초", "minute": "분", "hour": "시간", "day": "일", "m
             "year": "년"}
 _ACTION_KO = (
     ("/search", "검색할"),
-    ("/name-check", "상표명을 확인할"),
+    ("/name-check", "상표 이름을 확인할"),
     ("/phonetic-search", "발음이 비슷한 상표를 찾을"),
     ("/semantic-search", "뜻이 비슷한 상표를 찾을"),
-    ("/goods", "지정상품을 찾을"),
+    ("/goods", "업종을 찾을"),
     ("/images", "이미지를 불러올"),
 )
 

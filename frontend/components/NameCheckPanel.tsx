@@ -95,7 +95,7 @@ function CandidateRow({ candidate }: { candidate: NameCheckCandidate }) {
               </span>
             )}
             {candidate.isRegistered && (
-              <span className="rounded-sm bg-review-bg px-1.5 py-0.5 text-[10px] font-bold text-review-deep">
+              <span className="rounded-sm bg-review-bg px-1.5 py-0.5 text-[10px] font-bold text-review-text">
                 등록
               </span>
             )}
@@ -290,7 +290,7 @@ export default function NameCheckPanel({
         <p role="status" aria-live="polite" className="sr-only">
           명칭 검색 완료. {incomplete ? "일부 확인 범위에서 " : ""}동일 명칭 등록{" "}
           {result.exactRegisteredCount}건, 동일 명칭 전체 {result.exactTitleCount}건, 전체 검색{" "}
-          {result.totalFound}건입니다.
+          {result.totalFound}건이에요.
         </p>
       )}
       <div className="flex items-start gap-3">

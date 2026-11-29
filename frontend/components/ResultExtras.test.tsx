@@ -27,9 +27,9 @@ import famousFixture from "@/test/fixtures/search-v2-famous.json";
 // 결과 화면의 보완(API 계약 v2 §4-9) — 로고만 넣은 검색의 상표명 입력 안내, 검색 내용 한 줄, 참고용
 // 안내, 사진 안내의 자리, 이름 확인 실패 안내, 조사.
 
-const NO_NAME = "상표명이 없어 호칭·철자·관념 축은 비교하지 않았어요";
+const NO_NAME = "상표 이름이 없어서 발음·철자·뜻은 비교하지 않았어요";
 const nameSuggested = (text: string) =>
-  `이미지에서 '${text}'를 읽었어요 — 상표명으로 넣으면 호칭·철자·관념도 비교해요`;
+  `로고에서 '${text}'${josaEulReul(text)} 읽었어요 — 상표 이름으로 넣으면 발음·철자·뜻도 비교해요`;
 
 /** 로고만 넣은 검색의 응답 — 로고에서 읽은 글자·주의 문구·유명 상표를 바꿔 끼운다. */
 function logoResult(
@@ -139,10 +139,10 @@ describe("로고만 넣은 검색의 상표명 입력 안내 — A형과 중복 
     expect(onAddName).toHaveBeenCalledWith(null);
   });
 
-  it("안내가 뜨면 기존 줄(읽었어요 줄·'상표명으로 넣기'·NAME_SUGGESTED 문장)은 0개, NO_NAME 은 그대로", () => {
+  it("안내가 뜨면 기존 줄(읽었어요 줄·'상표 이름으로 넣기'·NAME_SUGGESTED 문장)은 0개, NO_NAME 은 그대로", () => {
     view(logoResult({ suggested: "블루커피" }));
-    expect(screen.queryByRole("button", { name: /상표명으로 넣기/ })).not.toBeInTheDocument();
-    expect(screen.queryByText(/이미지에서 '블루커피'/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /상표 이름으로 넣기/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/^로고에서 '블루커피'를 읽었어요$/)).not.toBeInTheDocument();
     expect(screen.queryByText(nameSuggested("블루커피"))).not.toBeInTheDocument();
     expect(screen.getAllByText(/블루커피/)).toHaveLength(1); // 읽은 글자는 안내 한 곳에만
     expect(screen.getByText(NO_NAME)).toBeVisible();
@@ -235,6 +235,10 @@ describe("맨 위 안내 영역의 순서 — 유명 상표 배너 → 설명적
       rest: [`${PHOTO_CAVEAT}.`],
     });
     expect(isNameSuggestedCaveat(NO_NAME)).toBe(false);
+    // 서버는 읽은 글자의 받침에 맞춰 '을/를'을 고른다 — 둘 다 같은 문장으로 알아본다
+    expect(nameSuggested("김밥")).toContain("'김밥'을 읽었어요");
+    expect(isNameSuggestedCaveat(nameSuggested("김밥"))).toBe(true);
+    expect(isNameSuggestedCaveat(nameSuggested("BLUhands"))).toBe(true);
   });
 });
 
@@ -327,7 +331,7 @@ describe("참고용 안내", () => {
 
 describe("이름 확인 실패 안내", () => {
   it("특허청 조회 서비스의 응답을 받지 못한 경우(502·504·연결 실패)는 할 수 있는 일을 알려 준다", () => {
-    const upstream = new ApiError(502, "KIPRIS 상표명 확인 서비스 응답을 확인하지 못했어요.");
+    const upstream = new ApiError(502, "KIPRIS 상표 이름 확인 서비스 응답을 확인하지 못했어요.");
     expect(nameCheckFailureMessage(upstream)).toBe(NAME_CHECK_FAILURE);
     expect(nameCheckFailureMessage(new ApiError(504, "시간 초과"))).toBe(NAME_CHECK_FAILURE);
     expect(nameCheckFailureMessage(new ApiError(0, "서버에 연결할 수 없어요."))).toBe(
@@ -339,7 +343,7 @@ describe("이름 확인 실패 안내", () => {
   });
 
   it("그 밖(요청 한도·입력 오류)은 서버 문장 그대로, 모르는 오류는 기본 문장", () => {
-    const limit = new ApiError(429, "상표명 확인 호출 한도에 도달했어요. 한도 초기화 후 다시 시도하세요.");
+    const limit = new ApiError(429, "상표 이름 확인 호출 한도에 도달했어요. 한도 초기화 후 다시 시도하세요.");
     expect(nameCheckFailureMessage(limit)).toBe(limit.message);
     expect(nameCheckFailureMessage(new Error("boom"))).toBe(NAME_CHECK_UNKNOWN);
   });

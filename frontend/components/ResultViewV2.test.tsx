@@ -52,8 +52,8 @@ describe("ResultViewV2 — % 표시는 내림(v1 결과 화면 시험에서 옮�
       <ResultViewV2 result={figure} queryPreview={null} queryHasName={false} onReset={vi.fn()} />,
     );
     await user.click(screen.getAllByRole("button", { name: /이름 미등록 상표/ })[0]);
-    expect(screen.getAllByText("이미지 89%").length).toBeGreaterThan(0);
-    expect(screen.queryByText("이미지 90%")).toBeNull();
+    expect(screen.getAllByText("외관(로고) 89%").length).toBeGreaterThan(0);
+    expect(screen.queryByText("외관(로고) 90%")).toBeNull();
     unmount();
 
     render(
@@ -87,7 +87,7 @@ describe("ResultViewV2 — 문자상표(§3-1)", () => {
     // 후보 카드: "위험" 등급(후보 1)에만 정밀도 문구, 검토 권장 후보(2~4)에는 없음
     expect(screen.getAllByText("검증 데이터 기준 10건 중 7건")).toHaveLength(1);
     expect(
-      screen.getByText("이미지가 없어 외관(이미지) 축은 비교하지 않았어요"),
+      screen.getByText("로고가 없어서 로고 모양은 비교하지 않았어요"),
     ).toBeVisible();
     expect(screen.getAllByText("BLUE CAFE 블루카페").length).toBeGreaterThan(0);
     // 이름 있는 판단: 등급 눈금에 위험도 위치 표식, 이름 없는 질의 안내는 없음
@@ -108,9 +108,9 @@ describe("ResultViewV2 — 문자상표(§3-1)", () => {
 
     await user.click(screen.getByRole("button", { name: /BLUE CAFE 블루카페/ }));
 
-    expect(screen.getByText("'커피'는 흔한 말이라 제외, '블루'로 비교")).toBeVisible();
+    expect(screen.getByText("'커피'는 흔한 말이라 빼고, '블루'로 비교했어요")).toBeVisible();
     expect(
-      screen.getByText("'blue·cafe'는 흔한 말이라 제외, '블루카페'로 비교"),
+      screen.getByText("'blue·cafe'는 흔한 말이라 빼고, '블루카페'로 비교했어요"),
     ).toBeVisible();
   });
 
@@ -127,11 +127,11 @@ describe("ResultViewV2 — 문자상표(§3-1)", () => {
 
     await user.click(screen.getByRole("button", { name: /BLUE CAFE 블루카페/ }));
 
-    expect(screen.getByText("'커피'는 흔한 말이라 제외, '블루'로 비교")).toHaveAttribute(
+    expect(screen.getByText("'커피'는 흔한 말이라 빼고, '블루'로 비교했어요")).toHaveAttribute(
       "title",
       expect.stringContaining("커피: 1호 보통명칭·3호 기술적 표장:원재료(류 30,35,43)"),
     );
-    expect(screen.getByText("제외 사유 자세히")).toBeVisible();
+    expect(screen.getByText("뺀 까닭 자세히")).toBeVisible();
     expect(
       screen.getByText("'커피'(입력) — 1호 보통명칭·3호 기술적 표장:원재료(류 30,35,43)"),
     ).toBeInTheDocument();
@@ -152,7 +152,7 @@ describe("ResultViewV2 — 문자상표(§3-1)", () => {
     );
 
     await user.click(screen.getByRole("button", { name: /레드커피/ }));
-    expect(screen.getByText("'커피'는 흔한 말이라 제외, '블루'로 비교")).toBeVisible();
+    expect(screen.getByText("'커피'는 흔한 말이라 빼고, '블루'로 비교했어요")).toBeVisible();
   });
 
   it("'유형 고치기' 버튼이 눌리면 onRetypeTo 를 호출한다", async () => {
@@ -195,7 +195,7 @@ describe("ResultViewV2 — 도형상표(§3-2)", () => {
     expect(screen.queryByTestId("overall-prob")).toBeNull();
     expect(screen.queryByText(/검증 데이터 기준 10건 중/)).toBeNull();
     expect(screen.getByTestId("nameless-guidance")).toHaveTextContent(
-      "상표명·업종을 넣으면 더 정확하게 판단해요",
+      "상표 이름·업종을 넣으면 더 정확하게 판단해요",
     );
     // 등급 눈금은 이름 없는 하한으로, 위험도 위치 표식 없음
     const scale = screen.getAllByTestId("grade-scale")[0];
@@ -212,7 +212,7 @@ describe("ResultViewV2 — 도형상표(§3-2)", () => {
       "이름 없이 로고만으로 본 판단이라 위험도 %는 보이지 않아요",
     );
     expect(screen.getAllByText(figureText)).toHaveLength(2); // 전체 caveat + 펼친 카드
-    expect(screen.getAllByText("이미지 93%").length).toBeGreaterThan(0); // 이미지 유사도는 보인다
+    expect(screen.getAllByText("외관(로고) 93%").length).toBeGreaterThan(0); // 이미지 유사도는 보인다
   });
 
   it("null 축은 '정보 없음'으로 표시한다", () => {
@@ -224,7 +224,7 @@ describe("ResultViewV2 — 도형상표(§3-2)", () => {
         onReset={vi.fn()}
       />,
     );
-    expect(screen.getAllByText("호칭 정보 없음").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("호칭(발음) 정보 없음").length).toBeGreaterThan(0);
   });
 });
 
@@ -270,7 +270,7 @@ describe("ResultViewV2 — 이미지에서 글자 제안(NAME_SUGGESTED)", () =>
       />,
     );
 
-    expect(screen.queryByRole("button", { name: /상표명으로 넣기/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /상표 이름으로 넣기/ })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "이 이름을 넣고 다시 확인하기" }));
     expect(onAddName).toHaveBeenCalledWith("블루커피");
     expect(onUseSuggestedName).not.toHaveBeenCalled();
