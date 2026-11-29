@@ -12,6 +12,16 @@
              같은 식이지만 그 함수는 저장된 학습 특징(ml/data/trials)을 읽어 철자·식별력 쪽 변경
              (1절·4절)이 보이지 않는다 → <out>/<label>_pairs.json(capture 의 것을 바꿔 씀, 원래 것은
              <label>_pairs_stored.json 으로 옮김)
+    cpairs   --features <폴더> --label <이름> [--root <트리>] — 인용상표·분쟁 쌍에 설명적 이름의
+             이름 닮음 상한(C' — 아래 cprime_*, 넣지 않음)을 엔진과 같은 순서로(이름 있는 판단 →
+             상한 → 이미지만 판단과 견줌) 기준값 0.9·0.8 마다. 질의 = 이 사건 표장(이름 A, 그
+             지정상품의 유사군), 상한이 없으면 capture_pairs 의 등급과 같아야 한다(다르면 멈춤)
+             → <out>/<label>_cpairs.json
+    gaps     plan|db|run — 7절 빈틈을 채웠을 때의 영향(보고만, 목록 파일은 고치지 않음): --case
+             transliteration(1호·3호 영문 낱말의 한글 음역을 같은 업종에) · common(보통 낱말인 유명
+             낱말을 식별력 설계 §11 표의 업종에). plan = 더할 항목과 틀렸거나 애매한 음역 표시,
+             db = DB 이름의 낱말 판정 변화. gaps-run --case <경우> --script <스크립트> -- <인자> =
+             메모리의 1호·3호 목록을 고친 채 그 스크립트를 돌림(capture·dump·pairs_features·cpairs)
     words    7절 — 유명 예외 낱말 가운데 보통 낱말과 1호·3호 목록(호출 0)
              → <out>/famous_common_words.json
     plain    --features <폴더> --pairs-label <이름> — 6절: 요부가 없는 이름의 비교(K 지금 그대로 ·
@@ -274,7 +284,6 @@ def command_words(args) -> int:
     from src.axes import distinctiveness as dx
     from src.axes import goods_map as gm
     from src.axes import x3_semantic as x3
-    from src.axes.x1_phonetic import phonetic_similarity, pronunciation_candidates
 
     goods_map = gm.load_goods_map()
     presets = gm.load_business_presets(goods_map)
@@ -310,9 +319,33 @@ def command_words(args) -> int:
             "유명_예외_없이_1호·3호인_업종_세트": weak_in,
             "짝": None if counterpart is None else {"낱말": counterpart, **lists_of(counterpart)},
         })
-    # 영문 1호·3호 낱말 가운데 한글 음역이 1호·3호 목록에 없는 것 — X1 의 읽기와 글자 그대로
-    # 같거나(목록에_있는_읽기), 목록의 한글 낱말과 X1 호칭 유사도 ≥ 0.9(비슷한_한글 — X1 의 규칙
-    # 읽기가 실제 표기와 조금 다른 경우: bakery 바커이 ↔ 베이커리)면 있는 것으로 본다.
+    english, gaps, covered = transliteration_gaps(names, terms)
+    out = {"시각": _now(), "유명_예외_낱말": len(famous), "사전어": len(words),
+           "보통_낱말(브랜드만_아님)": sum(1 for r in rows if r["구분"] != "브랜드만"),
+           "표": rows,
+           "음역_빈틈": {"영문_1호·3호": len(english), "한글_음역도_목록에": len(covered),
+                      "한글_음역이_목록에_없음": len(gaps), "목록": gaps,
+                      "유명_보통_낱말_가운데": [g for g in gaps if g["낱말"] in COMMON_WORDS]}}
+    path = Path(args.out) / "famous_common_words.json"
+    _write(path, out)
+    for row in rows:
+        if row["구분"] != "브랜드만":
+            print(row["낱말"], row["구분"], "|", row["업종과_까닭(판단)"][:40], "| 1호",
+                  row["1호_고시_명칭"], "3호", row["3호_목록"] and row["3호_목록"]["류"],
+                  "| 약한 세트", [w["세트"] for w in row["유명_예외_없이_1호·3호인_업종_세트"]],
+                  "| 짝", row["짝"])
+    print("음역 빈틈", out["음역_빈틈"]["영문_1호·3호"], len(covered), len(gaps))
+    print(f"→ {path}")
+    return 0
+
+
+def transliteration_gaps(names, terms) -> tuple[list[str], list[dict], list[dict]]:
+    """영문 1호·3호 낱말 가운데 한글 음역이 1호·3호 목록에 없는 것 — X1 의 읽기와 글자 그대로
+    같거나(목록에_있는_읽기), 목록의 한글 낱말과 X1 호칭 유사도 ≥ 0.9(비슷한_한글 — X1 의 규칙
+    읽기가 실제 표기와 조금 다른 경우: bakery 바커이 ↔ 베이커리)면 있는 것으로 본다.
+    (영문 낱말, 빈틈, 있는 것)."""
+    from src.axes.x1_phonetic import phonetic_similarity, pronunciation_candidates
+
     def choseong(text: str) -> int | None:
         code = ord(text[0]) - 0xAC00 if text else -1
         return code // 588 if 0 <= code < 11172 else None
@@ -333,23 +366,7 @@ def command_words(args) -> int:
         (covered if listed or near else gaps).append(
             {"낱말": token, "읽기": readings[:3], "목록에_있는_읽기": listed,
              "비슷한_한글": near, "목록": "1호" if token in names else "3호"})
-    out = {"시각": _now(), "유명_예외_낱말": len(famous), "사전어": len(words),
-           "보통_낱말(브랜드만_아님)": sum(1 for r in rows if r["구분"] != "브랜드만"),
-           "표": rows,
-           "음역_빈틈": {"영문_1호·3호": len(english), "한글_음역도_목록에": len(covered),
-                      "한글_음역이_목록에_없음": len(gaps), "목록": gaps,
-                      "유명_보통_낱말_가운데": [g for g in gaps if g["낱말"] in COMMON_WORDS]}}
-    path = Path(args.out) / "famous_common_words.json"
-    _write(path, out)
-    for row in rows:
-        if row["구분"] != "브랜드만":
-            print(row["낱말"], row["구분"], "|", row["업종과_까닭(판단)"][:40], "| 1호",
-                  row["1호_고시_명칭"], "3호", row["3호_목록"] and row["3호_목록"]["류"],
-                  "| 약한 세트", [w["세트"] for w in row["유명_예외_없이_1호·3호인_업종_세트"]],
-                  "| 짝", row["짝"])
-    print("음역 빈틈", out["음역_빈틈"]["영문_1호·3호"], len(covered), len(gaps))
-    print(f"→ {path}")
-    return 0
+    return english, gaps, covered
 
 
 def distinct_tokens(token: str) -> list[dict] | None:
@@ -497,6 +514,142 @@ def command_plain(args) -> int:
     return 0
 
 
+CAP_LIMITS = (0.9, 0.8)
+CAP_GRADE = "주의"
+
+
+# C'(설명적 이름의 이름 닮음 상한 — 통합 모델 설계 §7-19, 시험했지만 넣지 않음): 질의 이름에
+# 요부가 없고(질의 업종으로 본 낱말 판정이 모두 약함) 그 쌍에서도 질의 쪽에 요부가 없으면, 이름 있는
+# 판단의 등급을 주의까지로 — 이름 전체끼리의 호칭(통째 소리)·철자(같은 문자끼리 통째 철자)가
+# 기준값 이상이면 그대로. 통째 소리·철자는 유명 상표 확인의 함수를 읽기만 한다. 엔진 쪽 구현(시험한
+# 것)은 저장소 밖 패치로 보관(설계 §7-19).
+def cprime_similarity(name_a: str, name_b: str) -> float:
+    from src import famous_check as fc
+
+    key_a, key_b = fc.text_key(name_a), fc.text_key(name_b)
+    if not key_a or not key_b:
+        return 0.0
+    spelling = (fc.whole_spelling(key_a, key_b)
+                if fc.script_label(key_a) == fc.script_label(key_b) else 0.0)
+    return max(fc.whole_sound(key_a, key_b), spelling)
+
+
+def cprime_query_plain(distinct, split_name: str | None, goods) -> bool:
+    return bool(split_name) and not distinct.has_distinctive_part(split_name, goods or None)
+
+
+def cprime_capped(grade: str, *, pair_plain: bool, similarity: float | None, limit: float) -> bool:
+    if not pair_plain or similarity is None or similarity >= limit:
+        return False
+    return GRADES.index(grade) > GRADES.index(CAP_GRADE)
+
+
+def command_cpairs(args) -> int:
+    root = Path(args.root).resolve()
+    sys.path[:0] = [str(root / "ml"), str(root)]
+    import csv
+
+    from src.model import risk_model as rm
+
+    from scripts import named_goods_product as ngp
+    from scripts import train_risk_model as tr
+    from scripts import train_risk_model_v14 as t4
+    from scripts import x3_diagnosis as xd
+    from scripts import x3_labse_check as xl
+    from scripts import x3_scorer_compare as xs
+
+    features_dir = Path(args.features)
+    tr.DEFAULT_FEATURES = features_dir / "pairs_features.csv"
+    tr.DEFAULT_EASY = features_dir / "pairs_features_easy.csv"
+    context = xl.load_context()
+    ms = context["ms"]
+    model, distinct = ms.state.model, ms.state.distinct
+    goods_by_key = xl.labelled_goods()
+    with xs.LABELS.open(encoding="utf-8", newline="") as handle:
+        this_goods = {(row["심판번호"], row.get("상표B_번호", "") or ""): frozenset(
+            code.strip() for code in (row.get("goods_codes_this") or "").split(";")
+            if code.strip()) for row in csv.DictReader(handle)}
+
+    def renamed(row) -> dict:
+        features = t4.service_features(row, image_column=t4.RAW_IMAGE)
+        features["mark_type"] = "결합-문자요부" if features["x2_whole"] is not None else "문자"
+        name_a, name_b = (row.get("이름A") or "").strip(), (row.get("이름B") or "").strip()
+        goods = goods_by_key.get((str(row["심판번호"]), str(row.get("상대번호") or "")))
+        x3, both = xl.service_x3(ms, name_a, name_b, goods or None, 1)
+        return {**features, "x3_d": x3 if both else features.get("x3_d")}
+
+    def parts(features) -> tuple[str, str | None]:
+        """엔진과 같은 순서 — 이름 있는 판단(업종 규칙 뒤)의 등급과, 이미지만 판단의 등급."""
+        result = rm.risk_score(features, model)
+        grade, pattern = result.grade, result.pattern
+        if pattern in ngp.SETS and features.get("x4") is not None:
+            pair = rm.risk_score({**features, "x4": None}, model)
+            grade, _ = ngp.goods_rules(grade, features, model, pattern, pair.grade)
+        image = None
+        if rm.logo_floor_enabled(model) and features.get("x2_whole") is not None:
+            image = rm.risk_score(ngp.ns.nameless_features(float(features["x2_whole"]), None),
+                                  model).grade
+        return grade, image
+
+    def judged(row) -> dict:
+        features = renamed(row)
+        named, image = parts(features)
+        final = max(named, image, key=rm.GRADES.index) if image else named
+        assert final == ngp.engine_grade(features, model), "엔진 식과 다름"
+        name_a, name_b = (row.get("이름A") or "").strip(), (row.get("이름B") or "").strip()
+        goods_a = this_goods.get((str(row["심판번호"]), str(row.get("상대번호") or "")))
+        query_plain = cprime_query_plain(distinct, distinct.split_goods_suffix(
+            ms.clean_name(name_a)), goods_a or None)
+        pair_plain = features.get("has_distinctive_part_a") is False
+        whole = cprime_similarity(name_a, name_b) if query_plain and pair_plain else None
+        out = {"이름A": name_a, "이름B": name_b, "K": final, "질의_요부_없음": query_plain,
+               "쌍_질의_요부_없음": pair_plain, "통째": None if whole is None else round(whole, 4)}
+        for limit in CAP_LIMITS:
+            capped = query_plain and cprime_capped(named, pair_plain=pair_plain,
+                                                   similarity=whole, limit=limit)
+            grade = CAP_GRADE if capped else named
+            out[f"C'{limit}"] = max(grade, image, key=rm.GRADES.index) if image else grade
+        return out
+
+    case_ids = {query.key.split(":")[1] for query in context["A"]}
+    rows = t4.load_dataset(tr.DEFAULT_FEATURES, tr.DEFAULT_EASY).rows
+    cited = [{"심판번호": str(row.get("심판번호")), "쌍키": row.get("쌍키"),
+              "라벨": row.get("최종라벨"), **judged(row)}
+             for row in rows if row.get("pair_source") == "trial"
+             and str(row.get("심판번호")) in case_ids and tr.has_name(row)]
+    data = xd.load_rows()
+    base = xd.baseline_mask(data["y"], data["groups"])
+    disputes = [{"심판번호": str(row["심판번호"]), "쌍키": row.get("쌍키"),
+                 "유사": int(data["y"][i]), "가중": float(data["weight"][i]),
+                 "기준용": bool(base[i]), **judged(row)}
+                for i, row in enumerate(data["rows"]) if not data["easy"][i] and data["named"][i]]
+
+    def summary(variant: str) -> dict:
+        review = sum(r[variant] in ("검토 권장", "위험") for r in cited)
+        down = [{k: r[k] for k in ("심판번호", "이름A", "이름B", "라벨", "통째")}
+                | {"등급": [r["K"], r[variant]]} for r in cited
+                if rm.GRADES.index(r[variant]) < rm.GRADES.index(r["K"])]
+        precision = xl.risk_precision([{**r, "등급": r[variant]} for r in disputes], False)
+        moved = [r for r in disputes if r[variant] != r["K"]]
+        return {"인용상표_검토_권장_이상": [review, len(cited), round(review / len(cited), 4)],
+                "인용상표_내려간_쌍": down, "위험_정밀도": precision,
+                "분쟁_쌍_바뀐_쌍": len(moved),
+                "분쟁_쌍_검토_권장_이상에서_주의로_유사": sum(
+                    r["유사"] for r in moved
+                    if r["K"] in ("검토 권장", "위험") and r[variant] not in ("검토 권장", "위험"))}
+
+    out = {"시각": _now(), "모델": model.get("version"), "학습_특징": str(features_dir),
+           "인용상표": cited, "분쟁_쌍": disputes,
+           "요약": {variant: summary(variant) for variant in
+                  ("K", *(f"C'{limit}" for limit in CAP_LIMITS))}}
+    path = Path(args.out) / f"{args.label}_cpairs.json"
+    _write(path, out)
+    print(json.dumps({k: {kk: vv for kk, vv in v.items() if kk != "인용상표_내려간_쌍"}
+                      for k, v in out["요약"].items()}, ensure_ascii=False, indent=1))
+    print(f"→ {path}")
+    return 0
+
+
 def command_pairs(args) -> int:
     root = Path(args.root).resolve()
     sys.path[:0] = [str(root / "ml"), str(root)]
@@ -533,6 +686,199 @@ def command_pairs(args) -> int:
     return 0
 
 
+# 4절(보고만) — 7절 빈틈을 채운 가정. 업종 세트는 식별력 설계 §11 표의 업종(판단), 류는 그 세트의
+# 지정상품 류 + 표에 적은 류. 이미 3호 목록에 있는 낱말(apple·bbq)은 류를 합친다.
+COMMON_GAPS: dict[str, tuple[tuple[str, ...], tuple[int, ...], str, bool]] = {
+    # 낱말: (업종 세트, 더 넣을 류, 3호 종류, 절대)
+    "apple": (("cafe", "bakery", "health_food", "cosmetics"), (31,), "원재료", False),
+    "애플": (("cafe", "bakery", "health_food", "cosmetics"), (31,), "원재료", False),
+    "당근": (("cafe", "bakery", "health_food", "korean_restaurant"), (31,), "원재료", False),
+    "olive": (("chicken", "pizza", "cosmetics", "korean_restaurant"), (29, 31), "원재료", False),
+    "cola": (("cafe", "pizza", "chicken", "convenience"), (32,), "보통명칭", False),
+    "카카오": (("cafe", "bakery", "health_food", "convenience"), (30,), "원재료", False),
+    "bbq": (("chicken", "korean_restaurant", "pub", "pizza"), (), "용도", False),
+    "자라": (("korean_restaurant", "pet"), (), "원재료", False),
+    "메가": (("cafe", "pizza", "convenience", "fitness"), (), "수량", False),
+    "현대": (("interior", "clothing", "realty", "academy"), (), "성질", False),
+    "hyundai": (("interior", "clothing", "realty", "academy"), (), "성질", False),
+    "eleven": (("convenience",), (), "수량", False),
+    "toss": (("fitness", "korean_restaurant"), (), "성질", False),
+    "토스": (("fitness", "korean_restaurant"), (), "성질", False),
+    "compose": (("creator",), (), "용도", False),
+    "amazon": ((), (), "지명", True),  # 현저한 지리적 명칭(4호 — 업종 불문)을 절대어로
+    "아마존": ((), (), "지명", True),
+}
+GAP_CASES = ("transliteration", "common")
+# 자동 음역(X1 의 규칙 읽기) 가운데 사전에는 있지만 틀렸거나 애매한 것 — 이 세션의 판단(사람 확인
+# 필요).
+# 사전에 없는 음역·읽기가 여럿인 것은 자동으로 표시한다(gap_plan).
+MANUAL_TRANSLITERATION_FLAGS = {
+    "baby": "표준 표기는 베이비 — 바비는 다른 말(인형 이름)",
+    "berry": "표준 표기는 베리 — 버리는 다른 말('버리다')",
+    "cherry": "표준 표기는 체리 — 처리는 다른 말(處理)",
+    "real": "흔한 표기는 리얼 — 릴은 다른 말(낚시 릴)",
+    "soap": "흔한 표기는 솝·비누 — 소프는 드묾",
+    "sport": "흔한 표기는 스포츠 — 스포트는 드묾",
+    "pharma": "흔한 표기는 파마(=perm 과 겹침)·팜 — 다른 말과 겹침",
+    "bean": "빈 — 다른 말('비다'·貧)과 겹침",
+    "beer": "비어 — 다른 말('비다')과 겹침",
+    "meal": "밀 — 다른 말(곡물 밀)과 겹침",
+    "lock": "록 — 다른 말(rock 음악)과 겹침",
+    "pork": "포크 — 다른 말(fork·folk)과 겹침",
+    "foot": "풋 — 다른 말(접두어 '풋-')과 겹침",
+    "heal": "힐 — 다른 말(heel)과 겹침",
+    "ball": "볼 — 다른 말(뺨 '볼')과 겹침",
+    "body": "흔한 표기는 바디 — 보디는 표준 외래어 표기지만 덜 씀(애매)",
+}
+
+
+def gap_plan(case: str) -> dict:
+    """그 경우에 더할 3호 항목과 1호 명칭 — {"3호": {낱말: {...}}, "1호": {음역: 영문 낱말}}."""
+    from src.axes import distinctiveness as dx
+    from src.axes import goods_map as gm
+    from src.axes import x3_semantic as x3
+    from src.axes.x1_phonetic import pronunciation_candidates
+    terms = dx.read_descriptive_terms()
+    names = dx.load_distinctiveness(with_goods=True).goods_names
+    out: dict = {"경우": case, "3호": {}, "1호": {}, "음역_표시": []}
+    if case == "transliteration":
+        # 지난 세션 7절과 같은 빈틈(228 — 음역이 목록에 글자 그대로도, 호칭 ≥ 0.9 로도 없음)
+        _, gaps, _ = transliteration_gaps(names, terms)
+        for gap in gaps:
+            token = gap["낱말"]
+            readings = list(dict.fromkeys(r for r in pronunciation_candidates(token) if r))
+            for reading in readings:
+                flags = []
+                if x3.token_zipf(reading) == 0.0:  # MeCab 없이 빈도표에서 통째로 찾음
+                    flags.append("한국어 사전(wordfreq)에 없음 — 틀렸거나 드문 표기")
+                if len(readings) > 1:
+                    flags.append("읽기 여럿 — 애매")
+                if token in MANUAL_TRANSLITERATION_FLAGS:
+                    flags.append("사람 확인(이 세션 판단): " + MANUAL_TRANSLITERATION_FLAGS[token])
+                out["음역_표시"].append({"낱말": token, "음역": reading, "표시": flags})
+                if token in terms:
+                    term = terms[token]
+                    out["3호"][reading] = {"kind": term.kind, "absolute": term.absolute,
+                                          "classes": None if term.classes is None
+                                          else sorted(term.classes), "원래": token}
+                if token in names:
+                    out["1호"][reading] = token
+    elif case == "common":
+        table = gm.load_goods_map()
+        presets = gm.load_business_presets(table)
+        for word, (preset_ids, extra, kind, absolute) in COMMON_GAPS.items():
+            classes = set(extra)
+            for preset_id in preset_ids:
+                classes |= {good.nice_class for good in presets.get(preset_id).goods}
+            old = terms.get(word)
+            if old is not None and old.classes is not None:
+                classes |= set(old.classes)
+            out["3호"][word] = {"kind": old.kind if old else kind, "absolute": absolute,
+                               "classes": None if absolute else sorted(classes),
+                               "원래": "있음(류 합침)" if old else "새로"}
+    else:
+        raise ValueError(f"모르는 경우: {case}")
+    return out
+
+
+def apply_gaps(case: str) -> dict:
+    """메모리의 3호 목록(DESCRIPTIVE_TERMS)과 1호 명칭 색인(goods_index)을 그 경우대로 고친다 —
+    파일은 그대로. 식별력 모델을 만들기(적재) 전에 불러야 1호가 반영된다."""
+    from src.axes import distinctiveness as dx
+
+    plan = gap_plan(case)
+    for word, item in plan["3호"].items():
+        dx.DESCRIPTIVE_TERMS[word] = dx.DescriptiveTerm(
+            item["kind"], bool(item["absolute"]),
+            None if item["classes"] is None else frozenset(item["classes"]),
+            f"4절 가정 — {item['원래']}", True)
+    if plan["1호"]:
+        original = dx.goods_index
+
+        def patched(goods_map):
+            names, classes = original(goods_map)
+            names = dict(names)
+            for reading, token in plan["1호"].items():
+                names.setdefault(reading, names[token])
+            return names, classes
+
+        dx.goods_index = patched
+    dx._load_cached.cache_clear()  # noqa: SLF001 — 고친 목록으로 다시 적재
+    return plan
+
+
+def command_gaps(args) -> int:
+    sys.path[:0] = [str(ML_ROOT), str(REPO_ROOT)]
+    if args.action == "plan":
+        out = {case: gap_plan(case) for case in GAP_CASES}
+        flags = out["transliteration"]["음역_표시"]
+        out["요약"] = {
+            "음역_3호_더함": len(out["transliteration"]["3호"]),
+            "음역_1호_더함": len(out["transliteration"]["1호"]),
+            "음역_낱말": len({f["낱말"] for f in flags}),
+            "사전에_없는_음역": sum(any("사전" in t for t in f["표시"]) for f in flags),
+            "읽기_여럿": sum(any("여럿" in t for t in f["표시"]) for f in flags),
+            "사람_확인_표시": sum(any("사람 확인" in t for t in f["표시"]) for f in flags),
+            "표시_없는_음역": sum(not f["표시"] for f in flags),
+            "보통_낱말_더함": len(out["common"]["3호"])}
+        path = Path(args.out) / "gaps_plan.json"
+        _write(path, out)
+        print(json.dumps(out["요약"], ensure_ascii=False))
+        print(f"→ {path}")
+        return 0
+    if args.action == "db":
+        from src.axes import distinctiveness as dx
+        from src.axes.pair_axes import clean_name
+
+        metadata = json.loads((REPO_ROOT / "ml" / "data" / "kipris_metadata.json").read_text(
+            encoding="utf-8"))
+        records = metadata.get("trademarks", metadata)
+        records = list(records.values()) if isinstance(records, dict) else list(records)
+
+        def judged(distinct) -> dict:
+            out = {}
+            for record in records:
+                name = str(record.get("상표한글명") or record.get("상표영문명") or "").strip()
+                if not name:
+                    continue
+                goods = [c for c in (record.get("유사군") or []) if c]
+                split = distinct.split_goods_suffix(clean_name(name))
+                out[str(record.get("출원번호"))] = (
+                    name, [(j.token, j.score < distinct.theta) for j in distinct.judge_name(
+                        split, goods)], distinct.has_distinctive_part(split, goods))
+            return out
+
+        base = judged(dx.load_distinctiveness(famous_no_split=True))
+        apply_gaps(args.case)
+        after = judged(dx.load_distinctiveness(famous_no_split=True))
+        changed = [(k, base[k][0]) for k in base if base[k][1] != after[k][1]]
+        part = [(k, base[k][0], base[k][2], after[k][2]) for k in base if base[k][2] != after[k][2]]
+        out = {"경우": args.case, "DB_이름": len(base), "판정이_바뀐_이름": len(changed),
+               "요부_유무가_바뀐_이름": len(part), "예": changed[:30], "요부_예": part[:30]}
+        path = Path(args.out) / f"gaps_db_{args.case}.json"
+        _write(path, out)
+        print(json.dumps({k: v for k, v in out.items() if not k.endswith("예")},
+                         ensure_ascii=False))
+        print(f"→ {path}")
+        return 0
+    raise ValueError(args.action)
+
+
+def command_gaps_run(args) -> int:
+    """메모리의 1호·3호 목록을 그 경우대로 고친 채 다른 스크립트를 그대로 돌린다(파일은 그대로)."""
+    import runpy
+
+    sys.path[:0] = [str(ML_ROOT), str(REPO_ROOT)]
+    apply_gaps(args.case)
+    script = Path(args.script).resolve()
+    rest = list(args.rest)
+    if rest[:1] == ["--"]:
+        rest = rest[1:]
+    sys.argv = [str(script), *rest]
+    runpy.run_path(str(script), run_name="__main__")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -546,6 +892,19 @@ def main(argv: list[str] | None = None) -> int:
     plain.add_argument("--features", required=True)
     plain.add_argument("--pairs-label", required=True)
     plain.add_argument("--out", default=str(ARCHIVE))
+    gaps = sub.add_parser("gaps")
+    gaps.add_argument("action", choices=("plan", "db"))
+    gaps.add_argument("--case", choices=GAP_CASES)
+    gaps.add_argument("--out", default=str(ARCHIVE))
+    gaps_run = sub.add_parser("gaps-run")  # 고친 목록으로 다른 스크립트를 — 인자는 -- 뒤에
+    gaps_run.add_argument("--case", required=True, choices=GAP_CASES)
+    gaps_run.add_argument("--script", required=True)
+    gaps_run.add_argument("rest", nargs=argparse.REMAINDER)
+    cpairs = sub.add_parser("cpairs")
+    cpairs.add_argument("--features", required=True)
+    cpairs.add_argument("--label", required=True)
+    cpairs.add_argument("--root", default=str(REPO_ROOT))
+    cpairs.add_argument("--out", default=str(ARCHIVE))
     pairs = sub.add_parser("pairs")
     pairs.add_argument("--features", required=True)
     pairs.add_argument("--root", default=str(REPO_ROOT))
@@ -553,7 +912,8 @@ def main(argv: list[str] | None = None) -> int:
     pairs.add_argument("--out", default=str(ARCHIVE))
     args = parser.parse_args(argv)
     return {"expect": command_expect, "words": command_words, "pairs": command_pairs,
-            "plain": command_plain}[args.command](args)
+            "plain": command_plain, "cpairs": command_cpairs,
+            "gaps": command_gaps, "gaps-run": command_gaps_run}[args.command](args)
 
 
 if __name__ == "__main__":
