@@ -155,6 +155,20 @@ describe("ResultViewV2 — 문자상표(§3-1)", () => {
     expect(screen.getByText("'커피'는 흔한 말이라 빼고, '블루'로 비교했어요")).toBeVisible();
   });
 
+  it("요부가 없고 뺀 낱말도 없으면 이름 전체로 비교했다는 문장(§4-2)", async () => {
+    const user = userEvent.setup();
+    const result = structuredClone(SEARCH_V2_TEXT_FIXTURE);
+    const first = result.candidates[0];
+    first.salient = { ...first.salient, query_tokens: [], removed: [] };
+    render(<ResultViewV2 result={result} queryPreview={null} queryHasName onReset={vi.fn()} />);
+
+    await user.click(screen.getByRole("button", { name: /BLUE CAFE 블루카페/ }));
+    expect(
+      screen.getByText("이름의 낱말이 모두 누구나 쓰는 말이라 이름 전체로 비교했어요"),
+    ).toBeVisible();
+    expect(screen.queryByText(/식별력 있는 부분이 없어/)).toBeNull();
+  });
+
   it("'유형 고치기' 버튼이 눌리면 onRetypeTo 를 호출한다", async () => {
     const user = userEvent.setup();
     const onRetypeTo = vi.fn();

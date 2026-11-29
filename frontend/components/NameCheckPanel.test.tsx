@@ -33,7 +33,7 @@ function resultWithCandidates(count: number): NameCheckResult {
     candidatesReturned: count,
     candidatesTruncated: false,
     statusCounts: { "등록": count },
-    message: "동일 명칭 후보가 있어요.",
+    message: "동일 상표 이름 후보가 있어요.",
     complete: true,
     scannedCount: count,
     totalFound: count,

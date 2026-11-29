@@ -91,7 +91,7 @@ function CandidateRow({ candidate }: { candidate: NameCheckCandidate }) {
             </span>
             {candidate.exactTitleMatch && (
               <span className="rounded-sm bg-caution-bg px-1.5 py-0.5 text-[10px] font-bold text-caution-deep">
-                명칭 일치
+                상표 이름 일치
               </span>
             )}
             {candidate.isRegistered && (
@@ -128,7 +128,7 @@ function CandidateRow({ candidate }: { candidate: NameCheckCandidate }) {
               <Detail label="등록번호" value={candidate.registrationNumber} />
               <Detail label="출원인" value={candidate.applicantName} />
               <Detail label="권리자" value={candidate.rightHolderName} />
-              <Detail label="표장 유형" value={candidate.markType} />
+              <Detail label="유형" value={candidate.markType} />
               <Detail label="출원일자" value={candidate.applicationDate} />
               <Detail label="등록일자" value={candidate.registrationDate} />
               <Detail
@@ -150,7 +150,7 @@ function CandidateRow({ candidate }: { candidate: NameCheckCandidate }) {
             </dl>
           </div>
           <p className="mt-3 border-t border-line pt-3 text-[11px] leading-relaxed text-sub">
-            명칭 일치는 등록 가능성이나 권리 충돌의 확정 판단이 아니며, 상품류와 권리
+            상표 이름 일치는 등록 가능성이나 권리 충돌의 확정 판단이 아니며, 상품류와 권리
             상태를 함께 확인해야 해요.
           </p>
           {kiprisUrl && (
@@ -252,7 +252,7 @@ function CountMetric({
 export default function NameCheckPanel({
   result,
   live = false,
-  title = "명칭 검색 근거",
+  title = "상표 이름 검색 근거",
 }: {
   result: NameCheckResult;
   live?: boolean;
@@ -288,8 +288,8 @@ export default function NameCheckPanel({
     <div>
       {live && (
         <p role="status" aria-live="polite" className="sr-only">
-          명칭 검색 완료. {incomplete ? "일부 확인 범위에서 " : ""}동일 명칭 등록{" "}
-          {result.exactRegisteredCount}건, 동일 명칭 전체 {result.exactTitleCount}건, 전체 검색{" "}
+          상표 이름 검색 완료. {incomplete ? "일부 확인 범위에서 " : ""}동일 상표 이름 등록{" "}
+          {result.exactRegisteredCount}건, 동일 상표 이름 전체 {result.exactTitleCount}건, 전체 검색{" "}
           {result.totalFound}건이에요.
         </p>
       )}
@@ -320,26 +320,26 @@ export default function NameCheckPanel({
           <h3 className="text-[14px] font-extrabold text-ink">{title}</h3>
           <p className={`mt-0.5 text-[14px] font-extrabold leading-snug ${tone}`}>
             {hasRegisteredMatch
-              ? `동일 명칭의 등록상표를 ${incomplete ? "최소 " : ""}${result.exactRegisteredCount}건 확인했어요`
+              ? `동일 상표 이름의 등록상표를 ${incomplete ? "최소 " : ""}${result.exactRegisteredCount}건 확인했어요`
               : incomplete
                 ? "검색 범위가 일부라 결론을 보류했어요"
               : available
-                ? "정확히 같은 등록 명칭을 찾지 못했어요"
-                : "같은 명칭의 선행상표를 확인했어요"}
+                ? "정확히 같은 등록 상표 이름을 찾지 못했어요"
+                : "같은 상표 이름의 선행상표를 확인했어요"}
           </p>
           <p className="mt-1 text-[12px] leading-relaxed text-sub">{result.message}</p>
         </div>
       </div>
 
       {incomplete && (
-        <p className="mt-4 border-l-2 border-review bg-review-bg px-3 py-2 text-[11px] font-semibold leading-relaxed text-review-deep">
+        <p className="mt-4 border-l-2 border-review bg-review-bg px-3 py-2 text-[11px] font-semibold leading-relaxed text-review-text">
           검색이 끝나지 않아 아래 세 후보 건수는 확인 범위에서 발견된 최소값이에요.
         </p>
       )}
 
       <dl className={`${incomplete ? "mt-3" : "mt-4"} grid grid-cols-2 gap-px border border-line bg-line text-center sm:grid-cols-4`}>
         <CountMetric
-          label="동일 명칭 등록"
+          label="동일 상표 이름 등록"
           count={result.exactRegisteredCount}
           lowerBound={incomplete}
           tone={
@@ -351,7 +351,7 @@ export default function NameCheckPanel({
           }
         />
         <CountMetric
-          label="동일 명칭 전체"
+          label="동일 상표 이름 전체"
           count={result.exactTitleCount}
           lowerBound={incomplete}
           tone={incomplete ? "text-review-deep" : "text-ink"}
@@ -378,7 +378,7 @@ export default function NameCheckPanel({
         </div>
         <div
           role="progressbar"
-          aria-label="명칭 검색 범위"
+          aria-label="상표 이름 검색 범위"
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={coveragePercent}
@@ -394,7 +394,7 @@ export default function NameCheckPanel({
       <StatusDistribution counts={result.statusCounts} partial={incomplete} />
 
       {result.candidatesTruncated && (
-        <p className="mt-3 border-l-2 border-review bg-review-bg px-3 py-2 text-[11px] font-semibold leading-relaxed text-review-deep">
+        <p className="mt-3 border-l-2 border-review bg-review-bg px-3 py-2 text-[11px] font-semibold leading-relaxed text-review-text">
           후보 상세는 응답 크기 제한으로 {result.candidatesReturned}건만 제공됐어요. 전체 검색
           건수와 상태 분포를 함께 확인해 주세요.
         </p>

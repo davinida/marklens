@@ -307,7 +307,7 @@ function buildSalientSentences(
   }
 
   if (!sentences.length && !salient.query_tokens.length && hasQueryName) {
-    sentences.push("식별력 있는 부분이 없어 전체로 비교했어요");
+    sentences.push("이름의 낱말이 모두 누구나 쓰는 말이라 이름 전체로 비교했어요");
   }
   return sentences;
 }

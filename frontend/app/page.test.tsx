@@ -17,7 +17,7 @@ const NAME_CHECK: NameCheckResult = {
   candidatesReturned: 0,
   candidatesTruncated: false,
   statusCounts: { "등록": 2 },
-  message: "동일 명칭이 있어요.",
+  message: "동일 상표 이름이 있어요.",
   complete: true,
   scannedCount: 2,
   totalFound: 2,

@@ -105,7 +105,7 @@ describe("parseNameCheckResponse", () => {
         checked_at: "2026-08-14T00:00:00Z",
         source: "KIPRIS",
         cached: false,
-        message: "동일 명칭의 선행 등록상표가 있습니다.",
+        message: "동일 상표 이름의 선행 등록상표가 있습니다.",
         candidates_returned: 1,
         candidates_truncated: true,
         status_counts: { "등록": 5, "소멸": 4, "거절": 3 },

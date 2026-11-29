@@ -286,12 +286,12 @@ describe("SearchForm name check", () => {
 
     expect(await screen.findByText("동일하거나 유사한 이름이 있어요.")).toBeVisible();
     expect(
-      screen.getByText("동일 명칭의 등록상표를 최소 1건 확인했어요"),
+      screen.getByText("동일 상표 이름의 등록상표를 최소 1건 확인했어요"),
     ).toBeVisible();
     expect(screen.getByText("25/100건 확인")).toBeVisible();
-    expect(screen.getByText("동일 명칭 등록")).toBeVisible();
-    expect(screen.getByText("동일 명칭 전체")).toBeVisible();
-    expect(screen.getByRole("progressbar", { name: "명칭 검색 범위" })).toHaveAttribute(
+    expect(screen.getByText("동일 상표 이름 등록")).toBeVisible();
+    expect(screen.getByText("동일 상표 이름 전체")).toBeVisible();
+    expect(screen.getByRole("progressbar", { name: "상표 이름 검색 범위" })).toHaveAttribute(
       "aria-valuenow",
       "25",
     );

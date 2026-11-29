@@ -449,7 +449,7 @@ export default function SearchForm({
           </button>
         </div>
         <p id="name-help" className="mt-2 text-[11px] leading-relaxed text-sub">
-          로고 유사도와 별도로 동일·유사 명칭의 검색 범위를 확인해요.
+          로고 유사도와 별도로 동일·유사 상표 이름의 검색 범위를 확인해요.
         </p>
         {nameFromSuggestion && (
           <p
