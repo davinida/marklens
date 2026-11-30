@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import ResultViewV2, { toPercent } from "@/components/ResultViewV2";
+import ResultViewV2, { toPercent, visualStatusMarkText } from "@/components/ResultViewV2";
 import { SearchV2ResponseSchema } from "@/lib/contracts";
 import {
   SEARCH_V2_EMPTY_FIXTURE,
@@ -397,5 +397,49 @@ describe("ResultViewV2 — 이름 있는·없는 판단이 섞인 응답(v1.4, �
     expect(
       screen.getByText("로고만 봤을 때의 등급이 더 높아서 그 등급 이상으로 봤어요"),
     ).toBeVisible();
+  });
+});
+
+describe("시각 유사 상태 줄 — 그 상태를 정한 등록상표(B3, 계약 v2 §2-1 visual_status_mark)", () => {
+  function figureWith(mark: { id: string; title: string | null } | undefined) {
+    const result = structuredClone(SEARCH_V2_FIGURE_FIXTURE);
+    if (mark) (result.overall as Record<string, unknown>).visual_status_mark = mark;
+    return SearchV2ResponseSchema.parse(result);
+  }
+
+  it("이름과 출원번호를 함께, 이름이 없으면 출원번호만", () => {
+    expect(visualStatusMarkText({ id: "4020200011726", title: "STARBUCKS" })).toBe(
+      "STARBUCKS(4020200011726)",
+    );
+    expect(visualStatusMarkText({ id: "4020200011726", title: null })).toBe("출원번호 4020200011726");
+    expect(visualStatusMarkText({ id: "4020200011726", title: "  " })).toBe("출원번호 4020200011726");
+  });
+
+  it("필드가 있으면 상태 줄 끝에 그 상표, 없으면(옛 서버 응답) 상태만", () => {
+    const { unmount } = render(
+      <ResultViewV2
+        result={figureWith({ id: "4020200011726", title: "STARBUCKS" })}
+        queryPreview={null}
+        queryHasName={false}
+        onReset={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("visual-status")).toHaveTextContent(
+      "시각 유사 상태: 매우 닮은 등록상표가 있어요 — STARBUCKS(4020200011726)",
+    );
+    unmount();
+    render(
+      <ResultViewV2 result={figureWith(undefined)} queryPreview={null} queryHasName={false} onReset={vi.fn()} />,
+    );
+    expect(screen.getByTestId("visual-status")).toHaveTextContent(
+      /^시각 유사 상태: 매우 닮은 등록상표가 있어요$/,
+    );
+  });
+
+  it("꼴이 틀린 필드는 버리고 화면은 그대로 그린다", () => {
+    const raw = structuredClone(SEARCH_V2_FIGURE_FIXTURE) as Record<string, unknown>;
+    (raw.overall as Record<string, unknown>).visual_status_mark = { id: 3 };
+    const parsed = SearchV2ResponseSchema.parse(raw);
+    expect(parsed.overall.visual_status_mark).toBeUndefined();
   });
 });

@@ -235,6 +235,60 @@ describe("SearchForm name check", () => {
     ).toBeVisible();
   });
 
+  it("KIPRIS 서버의 한도 소진(429)은 그 문장을 보이고, 우리 쪽 예산 초과 문장과 다르다", async () => {
+    vi.mocked(fetch).mockResolvedValue(
+      jsonResponse(
+        {
+          detail:
+            "KIPRIS 이번 달 조회 한도를 다 써서 지금은 이름을 확인할 수 없어요. 매달 1일에 초기화돼요.",
+        },
+        429,
+      ),
+    );
+    const user = userEvent.setup();
+    render(
+      <SearchForm onSubmit={vi.fn()} initialValue={{ file: null, markName: "블루커피", topK: 5 }} />,
+    );
+    const check = screen.getByRole("button", { name: "이름 확인" });
+    await waitFor(() => expect(check).toBeEnabled());
+    await user.click(check);
+    expect(
+      await screen.findByText(
+        "KIPRIS 이번 달 조회 한도를 다 써서 지금은 이름을 확인할 수 없어요. 매달 1일에 초기화돼요.",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText(/호출 한도에 도달했어요/)).not.toBeInTheDocument();
+  });
+
+  it("이름 확인은 요청이 끝날 때까지 잠기고(확인 중), 연달아 눌러도 요청은 한 번만 간다", async () => {
+    let resolve: (response: Response) => void = () => {};
+    vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) =>
+      String(input) === "/api/name-check"
+        ? new Promise<Response>((done) => {
+            resolve = done;
+          })
+        : Promise.resolve(jsonResponse({ detail: "not mocked" }, 503)),
+    );
+    render(
+      <SearchForm onSubmit={vi.fn()} initialValue={{ file: null, markName: "블루커피", topK: 5 }} />,
+    );
+    const check = screen.getByRole("button", { name: "이름 확인" });
+    await waitFor(() => expect(check).toBeEnabled());
+    // 같은 틱 안에서 세 번 — 두 번째·세 번째 클릭은 아직 바뀌지 않은 화면을 본다
+    fireEvent.click(check);
+    fireEvent.click(check);
+    fireEvent.click(check);
+    const busy = await screen.findByRole("button", { name: "확인 중" });
+    expect(busy).toBeDisabled();
+    expect(busy).toHaveAttribute("aria-busy", "true");
+    const nameCalls = () =>
+      vi.mocked(fetch).mock.calls.filter(([input]) => String(input) === "/api/name-check").length;
+    expect(nameCalls()).toBe(1);
+    resolve(jsonResponse({ detail: "KIPRIS 상표 이름 확인 서비스 응답을 확인하지 못했어요." }, 502));
+    expect(await screen.findByRole("button", { name: "이름 확인" })).toBeEnabled();
+    expect(nameCalls()).toBe(1);
+  });
+
   it("posts the name and presents partial coverage", async () => {
     vi.mocked(fetch).mockResolvedValue(
       new Response(

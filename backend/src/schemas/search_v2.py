@@ -26,6 +26,14 @@ class QueryType(ContractModel):
     suggested_name: str | None
 
 
+class VisualStatusMark(ContractModel):
+    """시각 유사 상태(visual_status)를 정한 로고 검색 1위의 등록상표(계약 v2 §2-1, 2026-11-30) —
+    표시용, 판단과 무관."""
+
+    id: str  # 출원번호
+    title: str | None  # 상표 이름(없으면 null)
+
+
 class Overall(ContractModel):
     grade: Grade | None
     prob: Score | None
@@ -39,6 +47,8 @@ class Overall(ContractModel):
     # 유명 상표 확인의 바닥이 전체 등급(grade)을 정했는가 — 유명 상표 확인이 켜진 서버
     # (v1.4.7)만 싣는다
     famous_floor: bool | None = None
+    # 이미지 질의에서 visual_status 를 정한 등록상표 — 엔진이 알 때만 싣는다(2026-11-30)
+    visual_status_mark: VisualStatusMark | None = None
 
 
 class Axes(ContractModel):
@@ -163,6 +173,9 @@ class NameWords(ContractModel):
     words: list[NameWord] = Field(max_length=6)  # 이름 순서, 같은 낱말은 한 번, 최대 6
     more: int = Field(ge=0)  # 싣지 않은 낱말 수
     more_generic: int = Field(ge=0)  # 그 가운데 식별력 없는 낱말 수
+    # 업종을 고르지 않은 질의에서 어느 업종의 1호·3호 목록에 오른 낱말(이름 순서) — 있을 때만
+    # 싣는다(2026-11-30, 화면의 업종 안내 한 줄)
+    goods_words: list[str] | None = None
 
 
 class GradeThresholds(ContractModel):

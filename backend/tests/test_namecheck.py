@@ -448,3 +448,68 @@ def test_configuration_error_maps_to_503(monkeypatch):
         assert exc.detail == "KIPRIS 상표 이름 확인 서비스가 준비되지 않았어요."
     else:
         raise AssertionError("KiprisConfigError가 HTTP 503으로 변환되지 않았습니다.")
+
+
+# ---- 한도와 오류의 세 경로(2026-11-30 — KIPRIS 를 부르지 않는다) ---------------------------------
+
+LIMIT_XML = ("<response><header><resultCode>22</resultCode>"
+             "<resultMsg>LIMITED_NUMBER_OF_SERVICE_REQUESTS_EXCEEDS_ERROR</resultMsg>"
+             "</header></response>")
+
+
+def _status_and_detail(monkeypatch, fail) -> tuple[int, str]:
+    _reset_cache(monkeypatch)
+    monkeypatch.setattr(kipris_client, "name_match_search", fail)
+    try:
+        namecheck._run_name_check("마크렌즈")
+    except HTTPException as exc:
+        return exc.status_code, exc.detail
+    raise AssertionError("HTTPException 이 나지 않았습니다.")
+
+
+def test_limit_code_response_without_body_is_read_as_the_limit_code():
+    """KIPRIS 한도 초과 응답은 body 없이 온다 — 그 코드를 읽기 전에 "body가 없습니다"로 떨어지지
+    않는다. 정상 코드인데 body 가 없으면 예전처럼 프로토콜 오류."""
+    try:
+        kipris_client.check_result_code(LIMIT_XML)
+    except kipris_client.KiprisError as exc:
+        assert not isinstance(exc, kipris_client.KiprisProtocolError)
+        assert exc.result_code == kipris_client.RESULT_CODE_LIMIT_EXCEEDED == "22"
+    else:
+        raise AssertionError("한도 초과 코드가 오류가 되지 않았습니다.")
+    ok_without_body = "<response><header><resultCode>00</resultCode></header></response>"
+    try:
+        kipris_client.check_result_code(ok_without_body)
+    except kipris_client.KiprisProtocolError as exc:
+        assert "body" in str(exc)
+    else:
+        raise AssertionError("body 없는 정상 응답이 통과했습니다.")
+
+
+def test_kipris_server_limit_maps_to_429_with_its_own_message(monkeypatch):
+    def fail(_query):
+        kipris_client.check_result_code(LIMIT_XML)  # 실제 오류 응답 꼴에서 나는 예외 그대로
+        raise AssertionError("unreachable")
+
+    status_code, detail = _status_and_detail(monkeypatch, fail)
+    assert status_code == 429
+    assert detail == ("KIPRIS 이번 달 조회 한도를 다 써서 지금은 이름을 확인할 수 없어요. "
+                      "매달 1일에 초기화돼요.")
+
+
+def test_local_budget_keeps_the_local_message(monkeypatch):
+    def fail(_query):
+        raise kipris_client.CallBudgetExceeded("월 예산 초과")
+
+    status_code, detail = _status_and_detail(monkeypatch, fail)
+    assert status_code == 429 and detail != namecheck.KIPRIS_LIMIT_MESSAGE
+    assert detail == "상표 이름 확인 호출 한도에 도달했어요. 한도 초기화 후 다시 시도하세요."
+
+
+def test_other_kipris_errors_stay_502(monkeypatch):
+    def fail(_query):
+        raise kipris_client.KiprisError("KIPRIS 오류 resultCode=99", result_code="99")
+
+    status_code, detail = _status_and_detail(monkeypatch, fail)
+    assert status_code == 502
+    assert detail == "KIPRIS 상표 이름 확인 서비스 응답을 확인하지 못했어요."

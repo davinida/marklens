@@ -188,6 +188,8 @@ def _labse_entries(records: list[dict]) -> tuple[list[SemanticEntry], int, list[
         own = (distinct.weak_tokens(split, goods or None)
                if distinct.has_distinctive_part(split, goods or None) else frozenset())
         texts += [pieces.full_text, *pieces.texts, x3_pieces.reduced_text(split, own)]
+        # 요청마다 쌍의 글자를 만들 때 DB 이름 쪽은 같은 값 — 미리 계산해 둔다(2026-11-30 B5)
+        x3_pieces.warm(split)
         entries.append(
             SemanticEntry(
                 application_number=application_number,

@@ -128,7 +128,15 @@ DEFAULT_DESCRIPTIVE_PATH = DEFAULT_DIR / "descriptive_terms.json"
 # (load_distinctiveness(engine=True)). 기본 적재와 유명 상표 확인에 넘기는 모델에는 쓰지 않는다.
 ENGINE_ITEMS: tuple[str, ...] = ("famous_no_split", "famous_common_terms", "company_forms",
                                  "generic_name_codes", "retail_descriptive_codes",
-                                 "famous_piece_generic")
+                                 "famous_piece_generic", "food_service_generic",
+                                 "general_retail_descriptive")
+# (A1, v1.4.12) 음식 제공 서비스 유사군 — 변환표 43류의 음식점업 계열(S120602 — 간이음식점업·
+# 식당업 … 151건)과 주점업 계열(S120603 — 바서비스업·주점업 … 21건). 질의 유사군에 이것이 있으면
+# 먹고 마시는 상품(아래 류)의 1호 명칭을 그 질의의 1호로 본다(피자집 + 오징어튀김·카페 + 파스타).
+FOOD_SERVICE_CODES: frozenset[str] = frozenset({"S120602", "S120603"})
+# 먹고 마시는 상품의 류 — 29(육·어·가공식품)·30(곡물 가공·과자·커피)·32(음료·맥주)·33(주류).
+# 31류(신선 농산물과 함께 살아 있는 식물·동물·사료 — 카페 + 나무가 다시 1호가 됨)는 넣지 않는다.
+FOOD_CLASSES: frozenset[int] = frozenset({29, 30, 32, 33})
 # (1) 보통 낱말인 유명 낱말을 그 업종의 3호에 — 사람 승인 전(approved false) 추가 목록
 DEFAULT_ADDED_TERMS_PATH = DEFAULT_DIR / "descriptive_terms_added.json"
 ADDED_TERMS_VERSION = "descriptive_terms_added_v1"
@@ -158,6 +166,10 @@ DEFAULT_WEAK_RUN_VERSION = 2
 SUFFIX_MIN_SYLLABLES = 2  # 접미 분리(E-3): 고시 단일 명칭 접미는 2음절 이상
 SUFFIX_MIN_PREFIX = 2  # 접미 분리: 앞부분도 2음절 이상(1음절 앞부분은 오분리가 많아 나누지 않는다)
 JUDGE_CACHE_SIZE = 200_000  # 토큰 판정 캐시 상한(넘으면 비운다)
+# 유사군 집합 → 판정 캐시 열쇠(대문자·공백 정리) 상한(넘으면 비운다). 같은 집합 객체로 토큰을 여럿
+# 판정할 때(쌍의 약한 낱말 — 관념 풀이 요청마다 DB 이름 수백 개와) 열쇠를 다시 만들지 않으려고
+# (2026-11-30 B5, 값은 그대로)
+GOODS_KEY_CACHE_SIZE = 50_000
 _HANGUL_RUN = re.compile(r"[가-힣]{4,}")  # 접미 분리 대상: 붙여쓴 한글 4음절 이상(앞 2 + 접미 2)
 NICE_CLASS_RANGE = range(1, 46)
 
@@ -508,6 +520,27 @@ def retail_index(goods_map) -> dict[str, frozenset[int]]:
     return {code: frozenset(classes) for code, classes in out.items()}
 
 
+# (A2, v1.4.12) 종합 판매업 — 변환표 35류 명칭이 모두 이런 꼴이고 파는 상품이 적히지 않은 판매업
+# 유사군(retail_index 가 빈 집합 — 지금 변환표에서는 S2090: 편의점업·슈퍼마켓업·백화점업·
+# 대형할인마트업·인터넷 종합쇼핑몰업·통신판매중개업)
+_GENERAL_RETAIL_NAME = re.compile(r"(?:마트|백화점|편의점|슈퍼마켓|쇼핑몰|통신판매)")
+
+
+def general_retail_codes(goods_map, retail: dict[str, frozenset[int]] | None = None
+                         ) -> frozenset[str]:
+    """(A2) 명칭에 파는 상품이 적혀 있지 않은 판매업 유사군 — 35류 명칭이 모두 종합 판매업 꼴이고
+    retail_index 의 파는 상품 류가 비는 코드. (4)로 좁히지 않고 v1.4.10 처럼 둔다."""
+    retail = retail_index(goods_map) if retail is None else retail
+    names: dict[str, list[str]] = {}
+    for entry in goods_map.entries:
+        if entry.nice_class == RETAIL_CLASS:
+            for code in entry.similarity_codes:
+                names.setdefault(code, []).append(entry.name)
+    return frozenset(code for code, sold in retail.items()
+                     if not sold and names.get(code)
+                     and all(_GENERAL_RETAIL_NAME.search(name) for name in names[code]))
+
+
 def read_added_terms(path: str | os.PathLike[str] | None = None,
                      base: dict[str, DescriptiveTerm] | None = None) -> dict[str, DescriptiveTerm]:
     """(1) 추가 3호 항목(descriptive_terms_added.json) — 그 낱말이 원래 3호 목록에도 있으면 류를
@@ -728,6 +761,7 @@ class Distinctiveness:
         engine_items: Iterable[str] = (),
         added_terms: dict[str, DescriptiveTerm] | None = None,
         retail_classes: dict[str, frozenset[int]] | None = None,
+        general_retail: Iterable[str] = (),
         famous_pieces: dict[str, tuple[str, ...]] | None = None,
         goods_names: GoodsNameIndex | None = None,
         code_classes: dict[str, frozenset[int]] | None = None,
@@ -755,6 +789,8 @@ class Distinctiveness:
         # · (5) 유명 예외 낱말 → v1.4.9 의 접미어 분리 조각(famous_tokens.json split_in_engine)
         self.added_terms = dict(added_terms or {})
         self.retail_classes = retail_classes or {}
+        # (A2, v1.4.12) 종합 판매업 유사군 — 이 유사군이 질의에 있으면 (4)로 좁히지 않는다
+        self.general_retail = frozenset(general_retail)
         self.famous_pieces = famous_pieces or {}
         self.overrides = frozenset(overrides)  # 사람 검토가 약한 토큰에서 뺀 것 → 1.0
         self.goods_names: GoodsNameIndex = goods_names or {}
@@ -762,6 +798,7 @@ class Distinctiveness:
         self.theta, self.theta_a, self.theta_n = theta, theta_a, theta_n
         self.descriptive = descriptive  # None 이면 모듈 상수 DESCRIPTIVE_TERMS 를 본다
         self._judge_cache: dict[tuple, TokenJudgement] = {}
+        self._goods_key_cache: dict[frozenset, frozenset[str]] = {}
 
     def without_no_split(self) -> Distinctiveness:
         """같은 모델에서 엔진 규칙(v1.4.10 접미어 분리 예외 no_split·v1.4.11 의 식별력 항목)을 모두
@@ -774,6 +811,7 @@ class Distinctiveness:
         clone.engine_items = frozenset()
         clone.added_terms = {}
         clone._judge_cache = {}
+        clone._goods_key_cache = {}
         return clone
 
     def retail_sells(self, term: DescriptiveTerm, goods_codes: frozenset[str]) -> bool:
@@ -782,6 +820,8 @@ class Distinctiveness:
         wanted = (term.classes or frozenset()) - {RETAIL_CLASS}
         if not wanted:
             return True  # 35류에만 정해진 낱말(마트·shop·mall …)은 판매업 자체를 설명 — 좁히지 않음
+        if "general_retail_descriptive" in self.engine_items and goods_codes & self.general_retail:
+            return True  # (A2, v1.4.12) 종합 판매업(편의점업·슈퍼마켓업 …)은 v1.4.10 처럼
         return any(self.retail_classes.get(code, frozenset()) & wanted for code in goods_codes)
 
     def pair_names(self, name_a: str, name_b: str, goods_codes: Iterable[str] | None = None
@@ -793,8 +833,8 @@ class Distinctiveness:
         메가 ↔ 메가). 그 밖에는 이름 그대로(투썸플레이스는 쪼개지 않는다)."""
         if "famous_piece_generic" not in self.engine_items or not self.famous_pieces:
             return name_a, name_b
-        goods = frozenset(c.strip().upper() for c in (goods_codes or ()) if c and c.strip()) or None
-        tokens_a, tokens_b = normalize_name(name_a), normalize_name(name_b)
+        goods = self._goods_key(goods_codes) or None
+        tokens_a, tokens_b = list(_name_tokens(name_a)), list(_name_tokens(name_b))
 
         def resplit(name: str, own: list[str], other: set[str]) -> str:
             for token in own:
@@ -810,6 +850,14 @@ class Distinctiveness:
 
         return resplit(name_a, tokens_a, set(tokens_b)), resplit(name_b, tokens_b, set(tokens_a))
 
+    def listed_descriptive(self, token: str) -> bool:
+        """그 낱말이 어느 업종에서든 1호(고시 단일 명칭)·3호(기술적 표장 목록 — 이 모델의 추가 항목
+        포함) 목록에 오른 낱말인가(B8 — 업종을 고르면 판정이 달라질 수 있는 낱말). 통계로만 약한
+        흔한 낱말은 아니다."""
+        descriptive = self.descriptive if self.descriptive is not None else DESCRIPTIVE_TERMS
+        return (bool(self.goods_names.get(token)) or token in self.added_terms
+                or token in descriptive)
+
     # ---- 1호 ----
     def is_generic_name(self, token: str, goods_codes: frozenset[str] | None) -> bool:
         items = self.goods_names.get(token)
@@ -818,8 +866,12 @@ class Distinctiveness:
         if not goods_codes:
             return True  # 전역: 고시 단일 명칭과 일치
         if "generic_name_codes" in self.engine_items:
-            # (3) v1.4.11: 질의의 유사군과 겹치는 고시 명칭만(류만 같으면 아님 — 카페 + 나무)
-            return any(codes & goods_codes for _nice_class, codes in items)
+            # (3) v1.4.11: 질의의 유사군과 겹치는 고시 명칭만(류만 같으면 아님 — 카페 + 나무).
+            # (A1) v1.4.12: 질의에 음식 제공 서비스 유사군이 있으면 먹고 마시는 상품의 명칭도
+            food = ("food_service_generic" in self.engine_items
+                    and bool(goods_codes & FOOD_SERVICE_CODES))
+            return any(codes & goods_codes or (food and nice_class in FOOD_CLASSES)
+                       for nice_class, codes in items)
         classes: set[int] = set()
         for code in goods_codes:
             classes.update(self.code_classes.get(code, ()))
@@ -838,7 +890,7 @@ class Distinctiveness:
         있는가"를 볼 때 쓴다. 기본 True 는 유명 예외를 쓴다 — 겹침 규칙(§10)이 있으면 그 규칙에
         걸린 낱말은 평소 판정."""
         token = unicodedata.normalize("NFKC", str(token or "")).casefold().strip()
-        goods = frozenset(c.strip().upper() for c in (goods_codes or ()) if c and c.strip())
+        goods = self._goods_key(goods_codes)
         key = (token, goods) if famous_exception else (token, goods, False)
         cached = self._judge_cache.get(key)
         if cached is None:
@@ -847,6 +899,21 @@ class Distinctiveness:
             cached = self._judge_uncached(token, goods, famous_exception)
             self._judge_cache[key] = cached
         return cached
+
+    def _goods_key(self, goods_codes: Iterable[str] | None) -> frozenset[str]:
+        """판정 캐시의 유사군 열쇠(대문자·공백 정리). frozenset 으로 받으면 그 집합마다 한 번만
+        만든다(같은 값 — 2026-11-30 B5)."""
+        reusable = isinstance(goods_codes, frozenset)
+        if reusable:
+            cached = self._goods_key_cache.get(goods_codes)
+            if cached is not None:
+                return cached
+        goods = frozenset(c.strip().upper() for c in (goods_codes or ()) if c and c.strip())
+        if reusable:
+            if len(self._goods_key_cache) >= GOODS_KEY_CACHE_SIZE:
+                self._goods_key_cache.clear()
+            self._goods_key_cache[goods_codes] = goods
+        return goods
 
     def _judge_uncached(self, token: str, goods: frozenset[str],
                         famous_exception: bool = True) -> TokenJudgement:
@@ -977,7 +1044,7 @@ class Distinctiveness:
         규칙
         v0.3 이 붙여쓴 결합어를 원형으로도 보기 위해)."""
         text = self.split_goods_suffix(name or "") if split else (name or "")
-        return [self.judge(token, goods_codes) for token in normalize_name(text)]
+        return [self.judge(token, goods_codes) for token in _name_tokens(text)]
 
     def salient_tokens(
         self, name: str, goods_codes: Iterable[str] | None = None
@@ -1082,6 +1149,13 @@ class Distinctiveness:
                                               version=weak_run_version))
         generic -= self.combined_single_match(name_a, name_b, goods_codes)
         return frozenset(generic)
+
+
+@functools.lru_cache(maxsize=COMBINED_CACHE_SIZE)
+def _name_tokens(text: str) -> tuple[str, ...]:
+    """X1 normalize_name 의 토큰(같은 글자면 같은 값 — 판정 때마다 다시 나누지 않으려고, 2026-11-30
+    B5)."""
+    return tuple(normalize_name(text))
 
 
 def _joined_readings(run: list[str]) -> list[str]:
@@ -1320,6 +1394,8 @@ def build(
         added_terms=read_added_terms() if "famous_common_terms" in items else None,
         retail_classes=(retail_index(goods_map) if "retail_descriptive_codes" in items
                         and goods_map is not None else None),
+        general_retail=(general_retail_codes(goods_map) if "general_retail_descriptive" in items
+                        and goods_map is not None else ()),
         famous_pieces=read_famous_pieces() if "famous_piece_generic" in items else None,
         goods_names=goods_names,
         code_classes=code_classes, theta=theta, theta_a=theta_a, theta_n=theta_n,

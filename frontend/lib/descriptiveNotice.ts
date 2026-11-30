@@ -3,7 +3,7 @@
 // 판정은 엔진의 것이다(낱말별 식별력) — 여기서는 새로 판정하지 않는다.
 
 import type { SearchV2Candidate, SearchV2NameWord, SearchV2NameWords } from "@/lib/contracts";
-import { josaEunNeun } from "@/lib/josa";
+import { josaEunNeun, josaIGa } from "@/lib/josa";
 
 // ---- 분류별 문구(응답의 category 값 → 문구) ----------------------------------------------------
 export const CATEGORY_GOODS = "상품 이름";
@@ -75,6 +75,29 @@ export function someGenericLine(words: string[], more: number): string {
   const listed = `'${words.join("·")}'`;
   if (more > 0) return `${listed} 외 ${more}개는 ${tail}`;
   return `${listed}${josaEunNeun(words[words.length - 1])} ${tail}`;
+}
+
+/**
+ * (B8) 업종을 고르지 않은 질의에서, 어느 업종에서든 1호·3호 목록에 오른 낱말이 있을 때의 한 줄 —
+ * "업종을 고르면 '{낱말}'이/가 그 업종에서 상품을 설명하는 말인지 더 정확히 볼 수 있어요."
+ */
+export function goodsHintLine(word: string): string {
+  return `업종을 고르면 '${word}'${josaIGa(word)} 그 업종에서 상품을 설명하는 말인지 더 정확히 볼 수 있어요.`;
+}
+
+/**
+ * (B8) 그 한 줄에 쓸 낱말 — 응답의 name_words.goods_words(업종을 고르지 않은 질의에만 실림)의 첫
+ * 낱말을 입력한 표기로. 없거나 유명 상표 배너가 이름 쪽의 강한 일치로 떴으면 null(설명적 이름
+ * 안내와 같은 자리·같은 조건).
+ */
+export function goodsHintWord(
+  nameWords: SearchV2NameWords | undefined,
+  famousBanner: FamousBannerState,
+  queryName: string | null | undefined,
+): string | null {
+  const word = nameWords?.goods_words?.[0];
+  if (!word || famousBanner === "name-strong") return null;
+  return displayWord(word, queryName);
 }
 
 /** 예: '○○ {상품 이름 낱말}'처럼요. */
@@ -156,6 +179,20 @@ export function descriptiveNoticeKind(
 /** 응답에 실린 낱말 가운데 식별력 없는 낱말(이름 순서). */
 export function genericWords(nameWords: SearchV2NameWords): SearchV2NameWord[] {
   return nameWords.words.filter((word) => !word.distinctive);
+}
+
+/**
+ * 안내에 보일 낱말의 표기 — 엔진의 낱말은 영문이 소문자다(정규화). 사용자가 넣은 이름에서 같은
+ * 영문·숫자 낱말을 대소문자 무시로 찾으면 그 표기("BBQ"), 못 찾으면 엔진의 낱말 그대로.
+ * 한글 낱말은 바꾸지 않는다.
+ */
+export function displayWord(word: string, queryName: string | null | undefined): string {
+  if (!queryName || !/[a-z]/i.test(word)) return word;
+  const wanted = word.toLowerCase();
+  for (const match of queryName.matchAll(/[A-Za-z0-9]+/g)) {
+    if (match[0].toLowerCase() === wanted) return match[0];
+  }
+  return word;
 }
 
 /** 안내에 보일 이름 — 사용자가 넣은 이름 그대로, 없으면 낱말을 띄어 이은 것. */

@@ -76,7 +76,7 @@ def test_startup_prepared_caches(client):
     assert len(ms.state.records) == 9 and len(ms.state.spelling_entries) == 9
     assert ms.state.goods_index == {"S0101": tuple(r.appno for r in ms.state.records)}
     assert ms.state.embeddings is not None and ms.state.embeddings.shape[0] == 10
-    assert ms.state.model["version"] == "risk_model_v1.4.11"  # 서비스 기본 모델(2026-11-29)
+    assert ms.state.model["version"] == "risk_model_v1.4.12"  # 서비스 기본 모델(2026-11-29)
     assert ms.state.grade_precision == ms.state.model["meta"]["grade_precision"]
     # 가짜 ML 은 사진 판정을 끈다(임베딩이 의미 없음)
     assert ms.state.goods_ignored == 0 and ms.state.photo_direction is None
@@ -235,20 +235,36 @@ def test_ocr_fallback_caveat(client, monkeypatch):
     assert ms.CAVEAT_OCR_FALLBACK.format(type="도형", ro="으로") in image_only["overall"]["caveats"]
 
 
+NEW_OPTIONAL_PATHS = frozenset({"overall.visual_status_mark", "overall.visual_status_mark.id",
+                                "overall.visual_status_mark.title", "name_words.goods_words"})
+
+
+def _strip_new(paths: set) -> set:
+    """2026-11-30 의 선택 필드 둘을 뺀 키 경로 — §3 예시는 v1.4.7 응답이라 그 키가 없다."""
+    return set(paths) - NEW_OPTIONAL_PATHS
+
+
 def test_key_sets_match_contract_examples(client, ocr_on):
     text_example, image_example, famous_example, descriptive_example = _contract_examples()
     # 업종을 넣은 예시(§3-1·§3-3·§3-4)에는 후보의 cross_goods 와 최상위 cross_goods_more 가 실린다
     # (계약 §2-8) — 업종을 넣은 질의와 견주고, 업종이 없으면 그 키만 없다
     name_result = engine.multi_search(name=NAME_Q, goods_codes=GOODS, top_k=4).to_dict()
     image_result = engine.multi_search(image=_image(), top_k=3).to_dict()
+    # 2026-11-30 의 선택 필드 둘(계약 §2-1 overall.visual_status_mark — 이미지 질의, §2-7
+    # name_words.goods_words — 업종 없는 이름 질의)은 §3 예시(v1.4.7 응답)에 없다 — 빼고 견준다
+    assert {"overall.visual_status_mark", "overall.visual_status_mark.id",
+            "overall.visual_status_mark.title"} <= _key_paths(image_result)
+    assert not any(path.startswith("overall.visual_status_mark")
+                   for path in _key_paths(name_result))
+    assert "name_words.goods_words" not in _key_paths(name_result)  # 업종을 넣은 질의에는 없음
     assert _key_paths(name_result) == _key_paths(text_example)
-    assert _key_paths(image_result) == _key_paths(image_example)
+    assert _strip_new(_key_paths(image_result)) == _key_paths(image_example)
     cross = {"cross_goods_more", "cross_goods_more.count", "cross_goods_more.candidates",
              "candidates.cross_goods", "candidates.cross_goods.differs",
              "candidates.cross_goods.grade_without_goods", "candidates.cross_goods.flagged"}
     assert cross <= _key_paths(text_example) and not cross & _key_paths(image_example)
     without_goods = engine.multi_search(name=NAME_Q, top_k=4).to_dict()
-    assert _key_paths(without_goods) == _key_paths(text_example) - cross
+    assert _strip_new(_key_paths(without_goods)) == _key_paths(text_example) - cross
     # 셋째 예시(유명 상표 일치, v1.4.7) — 일치가 없는 응답의 키에 일치 한 줄의 키와 후보의 브랜드
     # 표시가 더해진다. 픽스처 DB 에는 그 브랜드의 표장이 없어 대표 로고·후보 표시의 키는 예시에만
     famous_result = engine.multi_search(name="스타벅스", goods_codes=GOODS, top_k=3).to_dict()
@@ -466,7 +482,7 @@ def test_engine_spelling_follows_model_version(client, monkeypatch):
     from src.axes.x2_ortho import orthographic_similarity
 
     query = "더미상표1 블루베리"  # 요부 토큰 둘 — v1 은 공통 토큰 하나로 1.0, v2 는 덮개 점수
-    assert ms.state.model["version"] == "risk_model_v1.4.11"
+    assert ms.state.model["version"] == "risk_model_v1.4.12"
     results = {}
     for version in (1, 2):
         monkeypatch.setattr(ms.state, "model", _spelling_model(version))
@@ -661,8 +677,8 @@ def test_goods_floor_in_engine_and_with_nameless_floor(client, ocr_on, monkeypat
     top = both["candidates"][0]
     assert {"goods_floor", "nameless_floor"} <= set(top["risk"]["rule_triggers"])
     assert top["risk"]["pattern"] == "noname:x2_whole" and top["risk"]["grade"] == "위험"
-    monkeypatch.setattr(ms.state, "model", shipped)  # 배포 모델(v1.4.11) — 곱하기 항·업종 상한
-    assert shipped["version"] == "risk_model_v1.4.11"
+    monkeypatch.setattr(ms.state, "model", shipped)  # 배포 모델(v1.4.12) — 곱하기 항·업종 상한
+    assert shipped["version"] == "risk_model_v1.4.12"
     product = engine.multi_search(image=_image(), goods_codes=_goods_for_jaccard(39),
                                   top_k=3).to_dict()
     top = product["candidates"][0]

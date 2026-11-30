@@ -9,6 +9,7 @@ Swagger UI: http://127.0.0.1:8000/docs
 """
 
 import logging
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, HTTPException, Request, status
@@ -17,6 +18,15 @@ from fastapi.responses import FileResponse, JSONResponse
 from slowapi.errors import RateLimitExceeded
 
 from .core.logging_conf import setup_logging
+
+# 응답 속도(2026-11-30): numpy BLAS 의 스레드를 1로 — 요청마다 작은 행렬 곱(관념 점수·이미지
+# 유사도)을 하는데 BLAS 기본 스레드가 torch 와 CPU 를 다퉈 이미지 질의가 느려졌다(이 Mac 에서
+# 이미지만 질의 중앙값 302 → 146ms, 결과는 그대로). numpy 를 부르기 전(엔진 import 전)에 정해야
+# 하고, 이미 정한 값은 그대로 둔다. OMP_NUM_THREADS·MKL_NUM_THREADS 는 torch 의 스레드도 1로
+# 바꿔(따로 재 보니 torch 1스레드는 이미지 질의가 느림) 건드리지 않는다.
+BLAS_THREAD_ENV = ("OPENBLAS_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "NUMEXPR_NUM_THREADS")
+for _name in BLAS_THREAD_ENV:
+    os.environ.setdefault(_name, "1")
 
 # 앱/라우터 import 전에 로깅부터 구성 (import 시점 로그도 같은 포맷으로)
 setup_logging()

@@ -1,7 +1,8 @@
-"""엔진 규칙의 판 — 고친 작은 규칙들을 판마다 켜고 끈다(통합 모델 설계 §7-18·§7-20).
+"""엔진 규칙의 판 — 고친 작은 규칙들을 판마다 켜고 끈다(통합 모델 설계 §7-18·§7-20·§7-21).
 
 판(MARKLENS_RULES)
-    v1.4.11  기본 — v1.4.10 의 항목 + 식별력 판정의 정리 다섯(§7-20).
+    v1.4.12  기본 — v1.4.11 의 항목 + (3)(4)가 잘못 좁힌 두 갈래의 보정(§7-21).
+    v1.4.11  v1.4.10 의 항목 + 식별력 판정의 정리 다섯(§7-20).
     v1.4.10  v1.4.10 의 항목만(short_spelling·x3_english_names·famous_no_split, §7-18).
     v1.4.9   되돌리기 — 항목을 모두 끈다(v1.4.9 의 엔진 그대로). 예전 되돌리기
              (MARKLENS_FAMOUS_TOKENS=legacy·MARKLENS_X3_SCORER=minilm)를 켜면 MARKLENS_RULES 를 따로
@@ -24,6 +25,12 @@
                              파는 판매업일 때만(의류 + 커피 는 아님)
     famous_piece_generic     쌍의 공통 약한 낱말을 찾을 때만 유명 표기의 v1.4.9 조각을 본다
                              (엽기떡볶이 ↔ … 떡볶이)
+    아래 둘은 v1.4.12 — v1.4.11 의 (3)(4)를 보정(엔진 모델에만):
+    food_service_generic       질의에 음식 제공 서비스 유사군(S120602·S120603)이 있으면 먹고
+                               마시는 상품(29·30·32·33류)의 1호 명칭을 그 질의의 1호로(피자집 +
+                               오징어튀김)
+    general_retail_descriptive 명칭에 파는 상품이 적히지 않은 종합 판매업 유사군(S2090 편의점업·
+                               슈퍼마켓업 …)은 (4)로 좁히지 않음(편의점 + 마카롱)
 
 시험했지만 넣지 않은 것: 관념의 '흔한 말 + 다른 말' 두 낱말 상한(x3_weak_pair — 3차 기준용
 번역어·동의어에서 단독 규칙이 켜지는 수가 37 → 31 로 미리 정한 한도 3쌍보다 많이 줄어, 통합 모델
@@ -39,19 +46,22 @@ import os
 
 ENV = "MARKLENS_RULES"
 ITEMS_ENV = "MARKLENS_RULES_ITEMS"
-CURRENT = "v1.4.11"
+CURRENT = "v1.4.12"
 PREVIOUS = "v1.4.9"  # 예전 되돌리기가 뜻하는 판(항목 모두 끔)
 ITEMS_V1410 = ("short_spelling", "x3_english_names", "famous_no_split")
 ITEMS_V1411 = ("famous_common_terms", "company_forms", "generic_name_codes",
                "retail_descriptive_codes", "famous_piece_generic")
-ITEMS = ITEMS_V1410 + ITEMS_V1411
+ITEMS_V1412 = ("food_service_generic", "general_retail_descriptive")
+ITEMS = ITEMS_V1410 + ITEMS_V1411 + ITEMS_V1412
 # 판 → 그 판에서 켜지는 항목
-MODE_ITEMS: dict[str, tuple[str, ...]] = {"v1.4.11": ITEMS, "v1.4.10": ITEMS_V1410,
-                                          "v1.4.9": ()}
+MODE_ITEMS: dict[str, tuple[str, ...]] = {"v1.4.12": ITEMS,
+                                          "v1.4.11": ITEMS_V1410 + ITEMS_V1411,
+                                          "v1.4.10": ITEMS_V1410, "v1.4.9": ()}
 MODES = tuple(MODE_ITEMS)
 OLDER_ROLLBACKS = (("MARKLENS_FAMOUS_TOKENS", "legacy"), ("MARKLENS_X3_SCORER", "minilm"))
 
-__all__ = ["CURRENT", "ENV", "ITEMS", "ITEMS_ENV", "ITEMS_V1410", "ITEMS_V1411", "MODES",
+__all__ = ["CURRENT", "ENV", "ITEMS", "ITEMS_ENV", "ITEMS_V1410", "ITEMS_V1411", "ITEMS_V1412",
+           "MODES",
            "MODE_ITEMS", "PREVIOUS", "active_items", "enabled", "rules_mode"]
 
 

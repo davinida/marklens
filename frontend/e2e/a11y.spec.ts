@@ -270,6 +270,8 @@ type State = {
 
 // 검색 중 화면은 응답을 붙잡아 두고 그린다(그린 뒤 풀어 준다)
 let releaseSearch: () => void = () => {};
+// 이름 확인 중 화면도 같은 방식(2026-11-30 — 버튼이 잠긴 상태)
+let releaseNameCheck: () => void = () => {};
 
 const STATES: State[] = [
   { id: "I1_입력_빈_상태", title: "input: empty", setup: async () => {} },
@@ -344,6 +346,46 @@ const STATES: State[] = [
     },
   },
   {
+    id: "I6b_입력_이름_확인_중",
+    title: "input: name check in progress (button locked)",
+    setup: async (page) => {
+      await page.unroute("**/api/name-check");
+      await page.route("**/api/name-check", async (route) => {
+        await new Promise<void>((resolve) => {
+          releaseNameCheck = resolve;
+        });
+        await route
+          .fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(NAME_CHECK_RESULT) })
+          .catch(() => {});
+      });
+      await fillName(page, "블루커피");
+      await page.getByRole("button", { name: "이름 확인" }).click();
+      const busy = page.getByRole("button", { name: /확인 중/ });
+      await expect(busy).toBeDisabled();
+      await expect(busy).toHaveAttribute("aria-busy", "true");
+    },
+  },
+  {
+    id: "I6c_입력_이름_확인_KIPRIS_한도",
+    title: "input: name check — KIPRIS monthly limit used up",
+    setup: async (page) => {
+      await page.unroute("**/api/name-check");
+      await page.route("**/api/name-check", (route) =>
+        route.fulfill({
+          status: 429,
+          contentType: "application/json",
+          body: JSON.stringify({
+            detail:
+              "KIPRIS 이번 달 조회 한도를 다 써서 지금은 이름을 확인할 수 없어요. 매달 1일에 초기화돼요.",
+          }),
+        }),
+      );
+      await fillName(page, "블루커피");
+      await page.getByRole("button", { name: "이름 확인" }).click();
+      await expect(page.getByText(/KIPRIS 이번 달 조회 한도를 다 써서/)).toBeVisible();
+    },
+  },
+  {
     id: "L1_검색_중",
     title: "loading",
     reply: () =>
@@ -411,6 +453,20 @@ const STATES: State[] = [
     },
   },
   {
+    id: "R2b_결과_로고만_시각_유사_상표",
+    title: "result: logo only, the mark behind the visual status",
+    reply: () => {
+      const body = fixture("image");
+      body.overall.visual_status_mark = { id: body.candidates[0].id, title: null };
+      return { status: 200, body };
+    },
+    setup: async (page) => {
+      await chooseLogo(page);
+      await searchToResult(page);
+      await expect(page.getByTestId("visual-status")).toContainText("출원번호");
+    },
+  },
+  {
     id: "R3_결과_유명_상표_배너",
     title: "result: famous banner",
     reply: ok("famous"),
@@ -430,6 +486,22 @@ const STATES: State[] = [
       await chooseCafe(page);
       await searchToResult(page);
       await expect(page.getByTestId("descriptive-notice")).toBeVisible();
+    },
+  },
+  {
+    id: "R4a_결과_업종_안내_한_줄",
+    title: "result: no goods chosen — hint to choose a business",
+    reply: () => {
+      const body = fixture("text");
+      body.name_words = { ...body.name_words, goods_words: ["커피"] };
+      for (const candidate of body.candidates) delete candidate.cross_goods;
+      delete body.cross_goods_more;
+      return { status: 200, body };
+    },
+    setup: async (page) => {
+      await fillName(page, "블루커피");
+      await searchToResult(page);
+      await expect(page.getByTestId("goods-hint")).toBeVisible();
     },
   },
   {
@@ -574,6 +646,8 @@ test.describe("accessibility — desktop states drawn from fixtures", () => {
       }
       releaseSearch();
       releaseSearch = () => {};
+      releaseNameCheck();
+      releaseNameCheck = () => {};
       if (OUT) return;
 
       expect(blocking, "axe critical·serious 위반").toEqual([]);

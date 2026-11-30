@@ -1,7 +1,7 @@
 """엔진 규칙의 판(src/rules.py — 통합 모델 설계 §7-18·§7-20)과 v1.4.10 항목 가운데 식별력·철자
-쪽(v1.4.11 의 식별력 정리 다섯은 test_distinct_cleanup.py).
+쪽(v1.4.11 의 식별력 정리 다섯·v1.4.12 의 보정 둘은 test_distinct_cleanup.py).
 
-- 판: 기본 v1.4.11, v1.4.10 은 그 판의 항목만, MARKLENS_RULES=v1.4.9 는 모두 끔, 예전
+- 판: 기본 v1.4.12, v1.4.11·v1.4.10 은 그 판의 항목만, MARKLENS_RULES=v1.4.9 는 모두 끔, 예전
   되돌리기(유명 예외 낱말 legacy·관념 점수 minilm)가 켜져 있으면 따로 주지 않아도 v1.4.9, 모르는
   값은 기동을 막음. 항목만 켜기
   (MARKLENS_RULES_ITEMS)는 측정 전용.
@@ -40,11 +40,12 @@ def clean_env(monkeypatch):
 
 
 def test_default_is_v1411_with_every_item():
-    assert rules.rules_mode() == rules.CURRENT == "v1.4.11"
+    assert rules.rules_mode() == rules.CURRENT == "v1.4.12"
     assert rules.active_items() == frozenset(rules.ITEMS)
     assert all(rules.enabled(item) for item in rules.ITEMS)
-    assert rules.ITEMS == rules.ITEMS_V1410 + rules.ITEMS_V1411
+    assert rules.ITEMS == rules.ITEMS_V1410 + rules.ITEMS_V1411 + rules.ITEMS_V1412
     assert not set(rules.ITEMS_V1411) & set(rules.ITEMS_V1410)
+    assert not set(rules.ITEMS_V1412) & (set(rules.ITEMS_V1410) | set(rules.ITEMS_V1411))
 
 
 def test_v1410_turns_on_only_its_own_items(monkeypatch):
@@ -52,10 +53,18 @@ def test_v1410_turns_on_only_its_own_items(monkeypatch):
     읽는다."""
     monkeypatch.setenv(rules.ENV, "v1.4.10")
     assert rules.active_items() == frozenset(rules.ITEMS_V1410)
-    assert not any(rules.enabled(item) for item in rules.ITEMS_V1411)
+    assert not any(rules.enabled(item) for item in rules.ITEMS_V1411 + rules.ITEMS_V1412)
     assert rules.enabled("short_spelling")
     monkeypatch.setenv(rules.ITEMS_ENV, "short_spelling")
     assert rules.active_items() == frozenset(rules.ITEMS_V1410)
+
+
+def test_v1411_turns_on_its_own_items(monkeypatch):
+    """v1.4.11 판은 v1.4.10·v1.4.11 의 항목만 — v1.4.12 의 보정 둘은 끔(되돌리기
+    MARKLENS_RULES=v1.4.11)."""
+    monkeypatch.setenv(rules.ENV, "v1.4.11")
+    assert rules.active_items() == frozenset(rules.ITEMS_V1410 + rules.ITEMS_V1411)
+    assert not any(rules.enabled(item) for item in rules.ITEMS_V1412)
 
 
 def test_rollback_turns_every_item_off(monkeypatch):
@@ -63,7 +72,7 @@ def test_rollback_turns_every_item_off(monkeypatch):
     assert rules.rules_mode() == rules.PREVIOUS
     assert rules.active_items() == frozenset()
     assert not any(rules.enabled(item) for item in rules.ITEMS)
-    assert rules.rules_mode("v1.4.11") == rules.CURRENT  # 인자가 먼저
+    assert rules.rules_mode("v1.4.12") == rules.CURRENT  # 인자가 먼저
 
 
 @pytest.mark.parametrize("name,value", [("MARKLENS_FAMOUS_TOKENS", "legacy"),
@@ -72,7 +81,7 @@ def test_older_rollbacks_imply_v149(monkeypatch, name, value):
     """예전 되돌리기는 예전 판과 바이트까지 같은 응답이어야 해서 규칙도 v1.4.9 로 본다."""
     monkeypatch.setenv(name, value)
     assert rules.rules_mode() == rules.PREVIOUS and rules.active_items() == frozenset()
-    monkeypatch.setenv(rules.ENV, "v1.4.11")  # 따로 주면 그것
+    monkeypatch.setenv(rules.ENV, "v1.4.12")  # 따로 주면 그것
     assert rules.rules_mode() == rules.CURRENT
 
 
@@ -80,7 +89,7 @@ def test_unknown_values_are_refused(monkeypatch):
     monkeypatch.setenv(rules.ENV, "v1.5")
     with pytest.raises(ValueError, match=rules.ENV):
         rules.rules_mode()
-    monkeypatch.setenv(rules.ENV, "v1.4.11")
+    monkeypatch.setenv(rules.ENV, "v1.4.12")
     monkeypatch.setenv(rules.ITEMS_ENV, "short_spelling, nope")
     with pytest.raises(ValueError, match="nope"):
         rules.active_items()

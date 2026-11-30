@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { famousBannerState } from "@/components/FamousBanner";
+import DescriptiveNotice from "@/components/DescriptiveNotice";
 import ResultViewV2 from "@/components/ResultViewV2";
 import {
   SearchV2ResponseSchema,
@@ -18,6 +19,9 @@ import {
   bigLine,
   categoryText,
   descriptiveNoticeKind,
+  displayWord,
+  goodsHintLine,
+  goodsHintWord,
   removedAsSaid,
   showsWholeNameLine,
   someGenericLine,
@@ -246,8 +250,9 @@ describe("큰 안내의 조건 — '흔히 쓰는 말'이 아닌 분류의 낱�
     fireEvent.click(toggle);
     const detail = within(box).getByTestId("descriptive-detail");
     expect(within(detail).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
-      "fox — 여러 상표에 흔히 쓰이는 말이에요",
-      "books — 여러 상표에 흔히 쓰이는 말이에요",
+      // 영문 낱말은 입력한 이름의 표기로(2026-11-30 B7 — 엔진의 낱말은 소문자)
+      "Fox — 여러 상표에 흔히 쓰이는 말이에요",
+      "Books — 여러 상표에 흔히 쓰이는 말이에요",
     ]);
     expect(within(detail).getByText(FOLLOW)).toBeInTheDocument();
   });
@@ -764,5 +769,97 @@ describe("계약 픽스처 그대로의 화면", () => {
     expect(screen.getByTestId("descriptive-line")).toHaveTextContent(
       "'커피'는 누구나 쓰는 말이라 빼고 비교했어요.",
     );
+  });
+});
+
+describe("영문 낱말의 표기 — 입력한 이름의 표기로(B7)", () => {
+  it("같은 낱말을 대소문자 무시로 찾으면 그 표기, 못 찾으면 엔진의 낱말 그대로", () => {
+    expect(displayWord("bbq", "텍사스 BBQ")).toBe("BBQ");
+    expect(displayWord("coffee", "Blue Coffee")).toBe("Coffee");
+    expect(displayWord("inc", "MARKLENS Inc.")).toBe("Inc");
+    expect(displayWord("bbq", "BBQ치킨")).toBe("BBQ"); // 문자 종류 경계로 나뉜 낱말
+    expect(displayWord("tea", "Teatime")).toBe("tea"); // 낱말 일부만 같으면 그대로
+    expect(displayWord("커피", "블루 커피")).toBe("커피"); // 한글은 바꾸지 않음
+    expect(displayWord("bbq", null)).toBe("bbq");
+  });
+
+  it("안내의 낱말 목록·한 줄에 입력 표기가 보인다", () => {
+    const nameWords = {
+      generic: "some",
+      words: [
+        { word: "blue", distinctive: true, category: null, reason: null },
+        { word: "coffee", distinctive: false, category: "성질·품질", reason: "3호" },
+      ],
+      more: 0,
+      more_generic: 0,
+    };
+    const candidates = [
+      {
+        ...textFixture.candidates[0],
+        salient: {
+          query_tokens: ["blue"],
+          candidate_tokens: [],
+          removed: [{ token: "coffee", reason: "3호", side: "query" }],
+        },
+      },
+    ];
+    render(
+      <DescriptiveNotice
+        nameWords={nameWords as never}
+        candidates={candidates as never}
+        queryName="Blue COFFEE"
+        famousBanner="none"
+      />,
+    );
+    expect(screen.getByTestId("descriptive-line")).toHaveTextContent("'COFFEE'");
+    expect(screen.queryByText(/'coffee'/)).not.toBeInTheDocument();
+  });
+});
+
+describe("업종을 고르지 않은 질의의 한 줄 — 1호·3호 목록의 낱말(B8, 계약 v2 §2-7 goods_words)", () => {
+  it("문구 — 조사는 받침에 맞춘다", () => {
+    expect(goodsHintLine("커피")).toBe(
+      "업종을 고르면 '커피'가 그 업종에서 상품을 설명하는 말인지 더 정확히 볼 수 있어요.",
+    );
+    expect(goodsHintLine("떡볶이")).toContain("'떡볶이'가");
+    expect(goodsHintLine("국밥")).toContain("'국밥'이");
+    expect(goodsHintLine("BBQ")).toContain("'BBQ'가"); // 영문 끝은 받침 없음 취급
+  });
+
+  it("첫 낱말을 입력한 표기로, 이름 쪽 강한 유명 상표 일치거나 필드가 없으면 그리지 않음", () => {
+    const words = nameWords([word("블루", null), word("coffee", null)], {
+      goods_words: ["coffee"],
+    });
+    expect(goodsHintWord(words, "none", "Blue Coffee")).toBe("Coffee");
+    expect(goodsHintWord(words, "banner", "Blue Coffee")).toBe("Coffee");
+    expect(goodsHintWord(words, "name-strong", "Blue Coffee")).toBeNull();
+    expect(goodsHintWord(nameWords([word("블루", null)]), "none", "블루")).toBeNull();
+    expect(goodsHintWord(undefined, "none", "블루")).toBeNull();
+  });
+
+  it("결과 화면 — 안내 자리에 한 줄(업종 없는 질의)", () => {
+    const result = resultWith(
+      nameWords([word("블루", null), word("커피", null)], { goods_words: ["커피"] }),
+    );
+    render(
+      <ResultViewV2 result={result} queryPreview={null} queryHasName queryName="블루 커피" onReset={vi.fn()} />,
+    );
+    expect(screen.getByTestId("goods-hint")).toHaveTextContent(
+      "업종을 고르면 '커피'가 그 업종에서 상품을 설명하는 말인지 더 정확히 볼 수 있어요.",
+    );
+  });
+
+  it("goods_words 가 없으면(업종을 고른 질의·옛 서버) 그 줄이 없다", () => {
+    render(
+      <ResultViewV2 result={resultWith(BLUE_COFFEE)} queryPreview={null} queryHasName onReset={vi.fn()} />,
+    );
+    expect(screen.queryByTestId("goods-hint")).not.toBeInTheDocument();
+  });
+
+  it("꼴이 틀린 goods_words 는 버린다", () => {
+    const raw = structuredClone(BASE) as Record<string, unknown>;
+    raw.name_words = { ...nameWords([word("커피", null)]), goods_words: "커피" };
+    const parsed = SearchV2ResponseSchema.parse(raw);
+    expect(parsed.name_words?.goods_words).toBeUndefined();
   });
 });

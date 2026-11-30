@@ -23,12 +23,12 @@
        4상태).
 
 기동 시 준비(load_all — engine.load_all 끝에서 부른다): 상표 레코드(파일·DB 모드 공통 필드), 철자
-캐시(글자 토큰이 있는 상표명), 유사군 코드 → 상표 역색인(형식 ^[GS]\d{4,6}$ 에 맞는 코드만 — 안 맞는
-코드는 무시하고 건수를 기동 로그에), 인덱스 임베딩 행렬(reconstruct_n), 유형 사전 계산(ml/data/
-types.json — 없으면 메타데이터 규칙만), 식별력 모델, 계수 JSON(meta.grade_precision 필수, E-6), 사진
-판정 방향 벡터(shared/model/photo_direction_v1.json — 없으면 사진 판정을 끈다). 실패해도 기동은 되고
-multi_search 가 ModelNotReadyError 를 낸다. 발음·관념 캐시는 phonetic_search·semantic_search 가 요청
-때 스스로 준비한다(재게시 감지 포함).
+캐시(글자 토큰이 있는 상표명), 유사군 코드 → 상표 역색인(형식 ^[GS]\\d{4,6}$ 에 맞는 코드만 —
+안 맞는 코드는 무시하고 건수를 기동 로그에), 인덱스 임베딩 행렬(reconstruct_n), 유형 사전 계산
+(ml/data/types.json — 없으면 메타데이터 규칙만), 식별력 모델, 계수 JSON(meta.grade_precision 필수,
+E-6), 사진 판정 방향 벡터(shared/model/photo_direction_v1.json — 없으면 사진 판정을 끈다).
+실패해도 기동은 되고 multi_search 가 ModelNotReadyError 를 낸다. 발음·관념 캐시는
+phonetic_search·semantic_search 가 요청 때 스스로 준비한다(재게시 감지 포함).
 
 통합 모델 v1.4(2026-11-20, 계약 v2 §2-4): 이름 없는 입력(이미지만·이미지+지정상품)은 이름 없는 계수
 집합과 그 집합의 등급 하한으로 판단한다(`risk.pattern` 이 "noname:…", `meta.thresholds.nameless`).
@@ -79,6 +79,7 @@ from __future__ import annotations
 import functools
 import json
 import logging
+import os
 import re
 import sys
 import threading
@@ -340,6 +341,8 @@ class SearchV2Result:
     # 처음 보이는 범위(top_k) 밖의 "업종은 다르지만 표장이 닮은 후보"(선택 필드 — 업종을 넣은
     # 질의만, 계약 v2 §2-8) — {"count": 수, "candidates": 최대 5개 CandidateResult}
     cross_goods_more: dict | None = None
+    # 시각 유사 상태를 정한 등록상표(선택 필드 — 이미지 질의만, 계약 v2 §2-1, 2026-11-30)
+    visual_status_mark: dict | None = None
 
     def to_dict(self) -> dict:
         overall = {
@@ -350,6 +353,9 @@ class SearchV2Result:
             "query_type": self.query_type.to_dict(),
             "visual_status": self.visual_status,
         }
+        # 이미지가 없거나 1위 표장을 모르면 키를 싣지 않는다
+        if self.visual_status_mark is not None:
+            overall["visual_status_mark"] = self.visual_status_mark
         head = {"api_version": API_VERSION, "research_beta": True, "legal_conclusion": False,
                 "overall": overall}
         if self.famous is not None:  # 꺼져 있으면 키를 싣지 않는다(v1.4.6 응답과 같게)
@@ -477,6 +483,37 @@ def _embedding_matrix() -> np.ndarray | None:
     return np.ascontiguousarray(np.asarray(matrix, dtype=np.float32))
 
 
+def settings_mismatch(model: dict) -> str | None:
+    """계수 JSON 과 되돌리기 설정이 어긋나 기동을 막을 까닭(없으면 None — 2026-11-30). 설정에서 고른
+    계수 JSON 만 본다 — MARKLENS_RISK_MODEL 로 따로 준 파일은 아래 경고만(문서의 "유명 상표 확인
+    없이 v1.4.6 으로 띄우기"). 관념 점수만 되돌린 조합(MARKLENS_X3_SCORER=minilm + 새 목록)도
+    문서에 적힌 되돌리기라 경고만 — 단 그 조합이나 옛 목록에 v1.4.10 이후의 규칙 판을 따로 주면
+    막는다(그 판의 계수 JSON 이 없다)."""
+    if os.environ.get(rm.ENV_MODEL_PATH, "").strip():
+        return None
+    old_rules = "v1.4.9"
+    if config.X3_SCORER == x3.SCORER_MINILM and config.FAMOUS_TOKENS != "legacy":
+        if config.RULES != old_rules:
+            return (f"MARKLENS_X3_SCORER=minilm 은 엔진 규칙 v1.4.9 까지의 되돌리기인데 "
+                    f"MARKLENS_RULES={config.RULES} — 계수 JSON {model.get('version')} 과 "
+                    f"맞지 않습니다")
+        return None
+    if rm.x3_scorer_of(model) != config.X3_SCORER:
+        return (f"계수 JSON {model.get('version')} 은 관념 점수 {rm.x3_scorer_of(model)} 의 판인데 "
+                f"설정은 {config.X3_SCORER}")
+    if rm.famous_tokens_of(model) != config.FAMOUS_TOKENS:
+        return (f"계수 JSON {model.get('version')} 은 유명 예외 낱말 "
+                f"{rm.famous_tokens_of(model)} 의 판인데 설정은 {config.FAMOUS_TOKENS}")
+    if config.FAMOUS_TOKENS == "legacy" and config.RULES != old_rules:
+        return (f"MARKLENS_FAMOUS_TOKENS=legacy 는 엔진 규칙 v1.4.9 까지의 되돌리기인데 "
+                f"MARKLENS_RULES={config.RULES} — 계수 JSON {model.get('version')} 과 "
+                    f"맞지 않습니다")
+    if config.FAMOUS_TOKENS != "legacy" and rm.rules_of(model) != config.RULES:
+        return (f"계수 JSON {model.get('version')} 은 엔진 규칙 {rm.rules_of(model)} 의 판인데 "
+                f"설정은 {config.RULES}")
+    return None
+
+
 def _warn_settings(model: dict) -> None:
     """계수 JSON 과 되돌리기 설정이 어긋나면 기동 로그에 경고(검색은 그대로 한다)."""
     if config.X3_SCORER == x3.SCORER_MINILM and config.FAMOUS_TOKENS != "legacy":
@@ -549,6 +586,11 @@ def load_all() -> MultiState:
                                                     famous_tokens=config.FAMOUS_TOKENS,
                                                     rules=config.RULES))
         _warn_settings(model)
+        mismatch = settings_mismatch(model)
+        if mismatch:
+            # 어긋난 조합은 기동을 막는다(서버는 뜨고 /health 503 RISK_MODEL_UNAVAILABLE·검색 503 —
+            # 유명 상표 확인 준비 실패와 같은 방식). 까닭은 기동 로그에만
+            raise ModelNotReadyError(f"되돌리기 설정과 계수 JSON 이 어긋남 — {mismatch}")
         precision = (model.get("meta") or {}).get("grade_precision")
         if not isinstance(precision, (int, float)):
             raise ModelNotReadyError(
@@ -883,6 +925,8 @@ class PoolResult:
     timings: dict = field(default_factory=dict)  # 단계별 ms(STAGES — 응답에 넣지 않음, 분석용)
     # 질의 이름의 낱말별 식별력(이름이 없으면 None) — 질의의 이름·업종만으로 부른 judge_name
     name_words: nw.NameWords | None = None
+    # 시각 유사 상태를 정한 등록상표(로고 검색 1위 — {"id", "title"}, 이미지가 없으면 None)
+    visual_status_mark: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -1207,6 +1251,7 @@ def search_pool(
     query_embedding: np.ndarray | None = None
     image_similarity: dict[int, float] = {}
     visual_status: str | None = None
+    visual_status_mark: dict | None = None
     if image is not None:
         query_embedding = np.asarray(engine.encode_image(image), dtype=np.float32).reshape(-1)
         lap("이미지 임베딩")
@@ -1214,6 +1259,10 @@ def search_pool(
             engine.state.index, query_embedding, k=min(POOL_IMAGE, index_size)
         )
         visual_status = score_results(distances)["status_code"]
+        # 시각 유사 상태는 로고 검색의 1위로 정해진다 — 그 등록상표(B3, 2026-11-30 선택 필드)
+        first = state.by_pos.get(int(indices.tolist()[0])) if len(indices) else None
+        if first is not None:
+            visual_status_mark = {"id": first.appno, "title": first.title}
         for distance, pos in zip(distances.tolist(), indices.tolist()):
             record = state.by_pos.get(int(pos))
             if record is None:
@@ -1286,7 +1335,8 @@ def search_pool(
     lap("정렬")
     return PoolResult(
         candidates=tuple(candidates), query_type=query_type, ocr_fallback=ocr_fallback,
-        visual_status=visual_status, counts=counts, query_photo=ctx.photo,
+        visual_status=visual_status, visual_status_mark=visual_status_mark, counts=counts,
+        query_photo=ctx.photo,
         query_name=query_name, split_name=split_name, goods=goods, x3_on=x3_on,
         has_image=image is not None, index_size=index_size, model=model,
         embedding=query_embedding, timings={k: round(v, 1) for k, v in timings.items()},
@@ -1325,6 +1375,21 @@ def _name_words(distinct: Distinctiveness, split_name: str | None, goods: frozen
     except Exception as exc:
         logger.error("낱말별 식별력 정리 실패(%s) — 검색 결과는 그대로 낸다", type(exc).__name__)
         return None
+
+
+def _name_words_field(pooled: PoolResult) -> dict | None:
+    """응답의 name_words — 업종을 고르지 않은 질의면, 이름의 낱말 가운데 어느 업종에서든 1호·3호
+    목록에 오른 낱말(이름 순서)을 선택 필드 goods_words 로 더한다(B8, 2026-11-30 — 화면이 "업종을
+    고르면 …" 한 줄을 보인다; 통계로만 약한 흔한 낱말은 들지 않는다)."""
+    if pooled.name_words is None:
+        return None
+    out = pooled.name_words.to_dict()
+    if not pooled.goods and state.distinct is not None:
+        words = [word.word for word in pooled.name_words.words
+                 if state.distinct.listed_descriptive(word.word)]
+        if words:
+            out["goods_words"] = words
+    return out
 
 
 def _overall(top: tuple[CandidateResult, ...]) -> tuple[str | None, float | None, str | None]:
@@ -1496,6 +1561,7 @@ def multi_search(
         famous_floor=famous_floor,
         famous_outcome=outcome,
         famous_ms=famous_ms,
-        name_words=None if pooled.name_words is None else pooled.name_words.to_dict(),
+        name_words=_name_words_field(pooled),
         cross_goods_more=cross_goods_more,
+        visual_status_mark=pooled.visual_status_mark,
     )
