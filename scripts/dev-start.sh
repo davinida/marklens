@@ -35,10 +35,10 @@ for port in 8000 3000; do
     fi
 done
 
-# ---- 2) 백엔드 기동 (저장소 루트에서, ml venv 공유 — README §6-6) ----
+# ---- 2) 백엔드 기동 (저장소 루트에서, ml venv 공유 — README '실행과 검증 › 백엔드' 절) ----
 PYTHON="$REPO_ROOT/ml/venv/bin/python"
 if [ ! -x "$PYTHON" ]; then
-    echo "[오류] ml/venv 가 없습니다. README §6-4 대로 가상환경을 먼저 만드세요."
+    echo "[오류] ml/venv 가 없습니다. README '실행과 검증 › Python 환경' 절 대로 가상환경을 먼저 만드세요."
     exit 1
 fi
 echo "[dev-start] 백엔드 기동 중... (로그: scripts/backend.log)"

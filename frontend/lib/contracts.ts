@@ -82,6 +82,9 @@ export const SearchV2NameWordsSchema = z
     words: z.array(SearchV2NameWordSchema),
     more: NonnegativeInt,
     more_generic: NonnegativeInt,
+    // 업종을 고르지 않은 질의에서, 어느 업종에서든 1호·3호 목록에 오른 낱말(이름 순서 — 선택 필드,
+    // 계약 v2 §2-7, 2026-11-30). 형식이 다르면 이 필드만 버린다.
+    goods_words: z.array(z.string()).optional().catch(undefined),
   })
   .passthrough();
 
@@ -182,6 +185,13 @@ export const SearchV2ResponseSchema = z
         caveats: z.array(z.string()),
         query_type: SearchV2QueryTypeSchema,
         visual_status: StatusCodeSchema.nullable(),
+        // 시각 유사 상태를 정한 등록상표 — 로고 검색의 1위(선택 필드, 계약 v2 §2-1, 2026-11-30).
+        // 형식이 다르면 이 필드만 버린다.
+        visual_status_mark: z
+          .object({ id: z.string(), title: z.string().nullable() })
+          .passthrough()
+          .optional()
+          .catch(undefined),
         // 유명 상표 바닥이 전체 등급을 정했으면 true(v1.4.7)
         famous_floor: z.boolean().optional().catch(undefined),
       })

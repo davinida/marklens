@@ -221,3 +221,26 @@ def test_benchmark_compounds_hypernyms_and_pieces(distinct):
     # DB 이름의 조각 — "하늘 정원" 의 '하늘' 이 SKY 와 견줘진다(질의 쪽은 조각 내지 않는다)
     assert _value(distinct, "SKY", "하늘 정원") >= SIMILAR_MIN
     assert _value(distinct, "하늘 정원", "SKY") < SIMILAR_MIN
+
+
+def test_cached_pair_texts_equal_the_plain_computation():
+    """2026-11-30 B5 — 쌍의 글자를 캐시로 만들어도 normalize_name 으로 바로 만든 값과 같다."""
+    from src.axes.x1_phonetic import normalize_name
+
+    def plain(name_a, name_b, generic):
+        full_a, full_b = normalize_name(name_a), normalize_name(name_b)
+        if not (xp._has_word(full_a) and xp._has_word(full_b)):  # noqa: SLF001
+            return None
+        left_a = normalize_name(name_a, extra_generic=generic)
+        left_b = normalize_name(name_b, extra_generic=generic)
+        if xp._has_word(left_a) and xp._has_word(left_b):  # noqa: SLF001
+            return xp.text_of(left_a), xp.text_of(left_b)
+        return xp.text_of(full_a), xp.text_of(full_b)
+
+    cases = [("블루 커피", "BLUE COFFEE", frozenset({"커피", "coffee"})),
+             ("고래 식당", "whale", frozenset({"식당"})), ("zorbix", "고래", frozenset()),
+             ("맛있는 커피 전문점", "맛있는 건강 본죽", frozenset({"맛있는", "전문점"}))]
+    for _ in range(2):  # 두 번째는 캐시에서
+        for name_a, name_b, generic in cases:
+            assert xp.pair_texts(name_a, name_b, generic) == plain(name_a, name_b, generic)
+            assert xp.pair_texts(name_a, name_b, set(generic)) == plain(name_a, name_b, generic)

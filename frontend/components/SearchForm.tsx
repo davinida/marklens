@@ -111,6 +111,9 @@ export default function SearchForm({
   const turnstileRef = useRef<TurnstileHandle>(null);
   const nameAbortRef = useRef<AbortController | null>(null);
   const nameGenerationRef = useRef(0);
+  // 이름 확인 요청이 끝날 때까지 잠금 — 연달아 눌러도(같은 틱 안의 두 번째 클릭은 아직 바뀌지 않은
+  // 상태를 본다) 요청은 한 번만 간다
+  const nameInFlightRef = useRef(false);
   const phoneticAbortRef = useRef<AbortController | null>(null);
   const phoneticGenerationRef = useRef(0);
   const semanticAbortRef = useRef<AbortController | null>(null);
@@ -254,6 +257,9 @@ export default function SearchForm({
       return;
     }
 
+    if (nameInFlightRef.current) return;
+    nameInFlightRef.current = true;
+
     nameAbortRef.current?.abort();
     const controller = new AbortController();
     nameAbortRef.current = controller;
@@ -278,6 +284,7 @@ export default function SearchForm({
       if (controller.signal.aborted || generation !== nameGenerationRef.current) return;
       setNamePhase({ name: "error", message: nameCheckFailureMessage(error) });
     } finally {
+      nameInFlightRef.current = false;
       turnstileRef.current?.reset();
     }
   };
@@ -443,6 +450,7 @@ export default function SearchForm({
             type="button"
             onClick={runNameCheck}
             disabled={!trimmedName || !turnstileToken || namePhase.name === "loading"}
+            aria-busy={namePhase.name === "loading"}
             className="press shrink-0 rounded-md bg-low-bg px-4 py-2 text-[13px] font-bold text-sub disabled:text-disabled-text"
           >
             {namePhase.name === "loading" ? "확인 중" : "이름 확인"}

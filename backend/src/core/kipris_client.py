@@ -131,6 +131,10 @@ CALL_COUNTER_PATH: Path = Path(
 
 # resultCode 의미 (TODO.pdf 실측)
 RESULT_CODE_OK = "00"
+# 서버의 조회 한도 초과 — LIMITED_NUMBER_OF_SERVICE_REQUESTS_EXCEEDS(_ERROR). 2026-11-19 실측
+# (출원속보 조회가 이 코드로 거절됨)·ml/scripts/famous_candidates.py
+# LIMIT_CODES 와 같은 값. 이 오류 응답에는 body 가 없다.
+RESULT_CODE_LIMIT_EXCEEDED = "22"
 # 31 은 "상품 미신청 또는 승인 대기" 상태에서 반환된다(실측: TODO.pdf).
 # 키를 막 발급받아 아직 승인(처리상태 '사용중') 전이면 이 코드가 오므로,
 # 사용자가 바로 조치할 수 있게 마이페이지 확인 경로까지 안내한다.
@@ -350,8 +354,15 @@ def _parse_response_root(xml_text: str) -> ET.Element:
 
 
 def check_result_code(xml_text: str) -> None:
-    """정상 envelope와 필수 resultCode=00을 검증한다."""
-    root = _parse_response_root(xml_text)
+    """정상 envelope와 필수 resultCode=00을 검증한다. resultCode 가 00 이 아니면 body 가 없어도
+    그 코드로 KiprisError(한도 초과 resultCode 22 응답은 body 없이 온다 — 그 코드를 읽기 전에
+    "body가 없습니다"로 떨어지지 않게 header 를 먼저 본다)."""
+    try:
+        root = ET.fromstring(xml_text)
+    except ET.ParseError:
+        raise KiprisProtocolError("KIPRIS 응답을 XML로 해석할 수 없습니다.") from None
+    if _local_name(root.tag) != "response":
+        raise KiprisProtocolError("KIPRIS 응답 envelope가 올바르지 않습니다.")
     header = next(
         (child for child in root if _local_name(child.tag) == "header"),
         None,
@@ -368,6 +379,7 @@ def check_result_code(xml_text: str) -> None:
             f"KIPRIS 오류 resultCode={code} {hint}".strip(),
             result_code=code,
         )
+    _parse_response_root(xml_text)  # 정상 코드면 body 까지 검증
 
 
 # 항목 태그명. 오퍼레이션마다 항목 태그가 다르다 — 출원인 검색 등은 <item>,

@@ -1,4 +1,7 @@
-"""엔진 규칙 v1.4.11 — 식별력 판정의 정리 다섯(통합 모델 설계 §7-20, 식별력 설계 §12).
+"""엔진 규칙 v1.4.11 — 식별력 판정의 정리 다섯(통합 모델 설계 §7-20, 식별력 설계 §12) — 과
+v1.4.12 — (3)(4)가 잘못 좁힌 두 갈래의 보정(§7-21, 식별력 설계 §13): 음식 제공 서비스 유사군이 있는
+질의의 먹고 마시는 상품 1호(food_service_generic), 종합 판매업(S2090)은 35류의 3호를 좁히지 않음
+(general_retail_descriptive).
 
 다섯 항목은 엔진의 채점·관념 캐시·학습 특징이 켠 모델에만 쓴다(load_distinctiveness(engine=True)).
 기본 적재와 유명 상표 확인(잠긴 판정 모듈·등록부 만들기)에 넘기는 모델은 v1.4.9 판정 그대로다.
@@ -64,7 +67,7 @@ def _reasons(model, token, goods=None) -> tuple[str, ...]:
 
 def test_engine_model_turns_on_the_v1411_items_only_for_the_engine(goods_map):
     engine, plain = _model(goods_map), _model(goods_map, engine=False)
-    assert engine.engine_items == frozenset(rules.ITEMS_V1411)
+    assert engine.engine_items == frozenset(rules.ITEMS_V1411 + rules.ITEMS_V1412)
     assert plain.engine_items == frozenset() and plain.no_split == frozenset()
     famous = engine.without_no_split()  # 유명 상표 확인에 넘기는 사본
     assert famous.engine_items == frozenset() and famous.added_terms == {}
@@ -76,7 +79,7 @@ def test_rollback_and_single_items(monkeypatch, goods_map):
     monkeypatch.setenv(rules.ENV, "v1.4.10")
     rolled = _model(goods_map)
     assert rolled.engine_items == frozenset() and rolled.no_split  # v1.4.10 의 접미어 예외만
-    monkeypatch.setenv(rules.ENV, "v1.4.11")
+    monkeypatch.setenv(rules.ENV, rules.CURRENT)  # 항목 변수는 가장 새 판에서만 읽는다
     monkeypatch.setenv(rules.ITEMS_ENV, "famous_no_split,company_forms")
     assert _model(goods_map).engine_items == frozenset({"company_forms"})
     monkeypatch.setenv(rules.ITEMS_ENV, "company_forms")  # 접미어 예외를 끄면 no_split 도 없음
@@ -172,16 +175,22 @@ def test_generic_names_need_an_overlapping_similarity_code(goods_map):
 def test_retail_only_descriptive_terms_need_a_retail_code_that_sells_it(goods_map):
     engine, plain = _model(goods_map), _model(goods_map, engine=False)
     assert _reasons(plain, "커피", CLOTHING) == ("3호 기술적 표장:원재료(류 35)",)
-    assert not any(r.startswith("3호") for r in _reasons(engine, "커피", CLOTHING))
-    assert not any(r.startswith("3호") for r in _reasons(engine, "커피", CONVENIENCE))
+    # 의류 세트에는 종합 판매업 S2090(백화점업 등)도 들어 있어 v1.4.12(A2)에서는 다시 3호 — (4)만
+    # 보려면 S2090 을 뺀 의류 판매업 유사군으로
+    clothing_retail = CLOTHING - CONVENIENCE
+    assert not any(r.startswith("3호") for r in _reasons(engine, "커피", clothing_retail))
+    assert _reasons(engine, "커피", CLOTHING)[0].startswith("3호 기술적 표장")
+    # 편의점·마트(S2090)는 종합 판매업 — v1.4.12(A2)부터 v1.4.10 처럼 3호
+    assert _reasons(engine, "커피", CONVENIENCE)[0].startswith("3호 기술적 표장")
     # 커피를 파는 판매업(S2005)이면 그대로 3호, 35류 밖의 류로 맞으면 그대로
     assert _reasons(engine, "커피", COFFEE_RETAIL) == ("3호 기술적 표장:원재료(류 35)",)
     assert _reasons(engine, "커피", CAFE)[0].startswith("3호 기술적 표장:원재료(류 30,35,43)")
     # 판매업이 파는 상품의 류로 견주므로 영문 낱말도 같다(coffee ↔ 가공된 커피 판매업 → 30류)
     assert _reasons(engine, "coffee", COFFEE_RETAIL) == ("3호 기술적 표장:원재료(류 35)",)
-    assert not any(r.startswith("3호") for r in _reasons(engine, "coffee", CLOTHING))
+    assert not any(r.startswith("3호") for r in _reasons(engine, "coffee", clothing_retail))
     coffee = dx.DESCRIPTIVE_TERMS["커피"]
-    assert engine.retail_sells(coffee, COFFEE_RETAIL) and not engine.retail_sells(coffee, CLOTHING)
+    assert engine.retail_sells(coffee, COFFEE_RETAIL)
+    assert not engine.retail_sells(coffee, clothing_retail)
     assert 30 in engine.retail_classes["S2005"] and engine.retail_classes["S2090"] == frozenset()
     # 35류에만 정해진 낱말(판매업 자체를 설명하는 말)은 좁히지 않는다
     for token in ("마트", "shop", "mall"):
@@ -226,3 +235,71 @@ def test_famous_pieces_give_the_v149_comparison(monkeypatch, goods_map):
             old[p].x1_raw, old[p].x2_text_raw, old[p].generic), p
     assert mid[pairs[0]].x1_raw == pytest.approx(0.96) and new[pairs[0]].x1_raw < 0.5
     assert {(r.token, r.side) for r in new[pairs[0]].removed} >= {("떡볶이", "both")}
+
+
+# ------------------------------------------------------------- v1.4.12 (A1) 음식 제공 서비스
+
+
+PIZZA = frozenset({"G0206", "S080101", "S120602"})  # 피자집 세트(피자가게업 S120602)
+SOFTWARE = frozenset({"G390802", "S123301"})
+
+
+def _v1411(monkeypatch, goods_map):
+    monkeypatch.setenv(rules.ENV, "v1.4.11")
+    model = _model(goods_map)
+    monkeypatch.delenv(rules.ENV)
+    return model
+
+
+def test_food_service_codes_are_class_43_food_services(goods_map):
+    """음식 제공 서비스 유사군은 변환표에서 확인한 값(지어내지 않음) — 43류 음식점업·주점업."""
+    names = {code: [e.name for e in goods_map.entries
+                    if code in e.similarity_codes and e.nice_class == 43]
+             for code in dx.FOOD_SERVICE_CODES}
+    assert "간이음식점업" in names["S120602"] and len(names["S120602"]) > 100
+    assert any("주점" in name for name in names["S120603"])
+    assert dx.FOOD_CLASSES == frozenset({29, 30, 32, 33})
+
+
+def test_food_service_queries_see_menu_names_as_generic(monkeypatch, goods_map):
+    old, new = _v1411(monkeypatch, goods_map), _model(goods_map)
+    for token, goods in (("오징어튀김", PIZZA), ("파스타", CAFE)):
+        assert "1호 보통명칭" not in _reasons(old, token, goods)
+        assert _reasons(new, token, goods)[0] == "1호 보통명칭"
+    # 31류(살아 있는 식물 — 나무)는 그대로 식별력 있음, 음식 제공 서비스가 없는 업종도 그대로
+    assert new.judge("나무", CAFE).score >= new.theta
+    assert new.judge("컴퓨터", SOFTWARE).score >= new.theta
+
+
+# ------------------------------------------------------------- v1.4.12 (A2) 종합 판매업
+
+
+def test_general_retail_codes_from_the_goods_map(goods_map):
+    assert dx.general_retail_codes(goods_map) == frozenset({"S2090"})
+
+
+def test_general_retail_keeps_the_v1410_descriptive_terms(monkeypatch, goods_map):
+    old, new = _v1411(monkeypatch, goods_map), _model(goods_map)
+    for token in ("마카롱", "만두"):
+        assert not any(r.startswith("3호") for r in _reasons(old, token, CONVENIENCE))
+        assert _reasons(new, token, CONVENIENCE)[0].startswith("3호 기술적 표장")
+    # 상품이 적힌 판매업은 (4) 그대로 — 의류 판매업 + 커피는 3호 아님, 소프트웨어(치즈 Ch_z)도
+    assert not any(r.startswith("3호") for r in _reasons(new, "커피", CLOTHING - CONVENIENCE))
+    chz = frozenset({"G390802", "S1233", "S123301"})
+    assert not any(r.startswith("3호") for r in _reasons(new, "치즈", chz))
+
+
+def test_goods_key_cache_keeps_the_same_judgement(goods_map):
+    """2026-11-30 B5 — 유사군 열쇠를 집합마다 한 번만 만들어도 판정은 같다(목록·집합·소문자
+    모두)."""
+    model = _model(goods_map)
+    codes = ["s120602", " G0502 ", "S2090"]
+    expected = frozenset({"S120602", "G0502", "S2090"})
+    assert model._goods_key(frozenset(codes)) == expected  # noqa: SLF001
+    assert model._goods_key(codes) == model._goods_key(frozenset(codes))  # noqa: SLF001
+    for token in ("커피", "파스타", "마카롱", "coffee"):
+        listed = model.judge(token, codes)
+        fresh = _model(goods_map).judge(token, frozenset(codes))
+        assert listed == fresh == model.judge(token, frozenset(codes))
+    name = "맛있는 커피 전문점"
+    assert dx._name_tokens(name) == tuple(dx.normalize_name(name))  # noqa: SLF001

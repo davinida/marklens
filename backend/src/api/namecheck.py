@@ -41,6 +41,9 @@ _upstream_lock_refs: dict[str, int] = {}
 _upstream_locks_guard = threading.Lock()
 
 SOURCE_NAME = "KIPRIS Plus trademarkNameMatchSearchInfo"
+# KIPRIS 서버가 조회 한도 초과(resultCode 22)로 거절했을 때 — 우리 쪽 호출 예산 초과와 다른 문구
+KIPRIS_LIMIT_MESSAGE = ("KIPRIS 이번 달 조회 한도를 다 써서 지금은 이름을 확인할 수 없어요. "
+                        "매달 1일에 초기화돼요.")
 # 상세 배열은 요약 집계와 별개로 응답 크기를 제한한다. 정확 일치·등록 후보를 먼저
 # 배치하며, 전체 검사 여부는 기존 complete/scanned_count 계약으로 계속 표현한다.
 CANDIDATE_LIMIT: int = max(
@@ -285,6 +288,11 @@ def _run_name_check(name: str) -> NameCheckResponse:
                 type(e).__name__,
                 e.result_code,
             )
+            if e.result_code == kipris_client.RESULT_CODE_LIMIT_EXCEEDED:
+                # KIPRIS 서버의 이번 달 조회 한도 소진 — 우리 쪽 예산 초과(위의 429)와 문구를 가른다
+                raise HTTPException(
+                    status_code=429, detail=KIPRIS_LIMIT_MESSAGE,
+                ) from None
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail="KIPRIS 상표 이름 확인 서비스 응답을 확인하지 못했어요.",

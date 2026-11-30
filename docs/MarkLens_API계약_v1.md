@@ -426,8 +426,8 @@ KIPRIS 키 없이 503을 내는 것과 같은 방식). 다른 엔드포인트에
 | 413 | 업로드 바이트 상한 초과 |
 | 415 | 지원하지 않는 MIME 또는 실제 이미지 형식 |
 | 422 | `top_k` 또는 스키마 검증 실패, `/phonetic-search`·`/semantic-search`의 공백 상표명, `/goods/search`의 공백·범위 밖 파라미터 |
-| 429 | gateway/backend 요청 한도 또는 KIPRIS 월 예산 한도 |
-| 502 | KIPRIS/내부 upstream 응답 계약 실패 |
+| 429 | gateway/backend 요청 한도 또는 KIPRIS 월 예산 한도. `/name-check` 는 두 한도의 문장이 다르다(2026-11-30): 우리 쪽 호출 예산(로컬 카운터)을 다 쓰면 "상표 이름 확인 호출 한도에 도달했어요. 한도 초기화 후 다시 시도하세요.", KIPRIS 서버가 조회 한도 초과(resultCode 22 — 그 오류 응답에는 body 가 없다)로 거절하면 "KIPRIS 이번 달 조회 한도를 다 써서 지금은 이름을 확인할 수 없어요. 매달 1일에 초기화돼요." |
+| 502 | KIPRIS/내부 upstream 응답 계약 실패(`/name-check` — 한도 초과가 아닌 KIPRIS 결과 코드·응답 꼴 오류는 "KIPRIS 상표 이름 확인 서비스 응답을 확인하지 못했어요.") |
 | 503 | Turnstile·엔진·KIPRIS 설정·인덱스가 준비되지 않음, 상품↔유사군 변환표 파일 없음(`/goods/*`), X3 비활성(`MARKLENS_X3_ENABLED=0`)·모델 미적재(`/semantic-search`) |
 | 504 | Turnstile 또는 내부 upstream 응답 시간 초과 |
 

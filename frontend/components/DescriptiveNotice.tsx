@@ -12,6 +12,7 @@ import {
   categoryText,
   descriptiveNoticeKind,
   displayName,
+  displayWord,
   genericWords,
   moreWordsLine,
   someGenericLine,
@@ -28,12 +29,20 @@ import {
 // 문구는 lib/descriptiveNotice.ts 에 모았다. 질의에서 온 글자는 텍스트로만 그린다.
 
 /** 낱말 목록 — "{낱말} — {분류 문구}", 싣지 않은 낱말은 "외 N개". */
-function WordList({ words, more }: { words: SearchV2NameWord[]; more: number }) {
+function WordList({
+  words,
+  more,
+  queryName,
+}: {
+  words: SearchV2NameWord[];
+  more: number;
+  queryName?: string | null;
+}) {
   return (
     <ul data-testid="descriptive-words" className="mt-2 flex flex-col gap-1">
       {words.map((word) => (
         <li key={word.word} className="break-words text-[12.5px] leading-relaxed text-ink">
-          <span className="font-bold">{word.word}</span>
+          <span className="font-bold">{displayWord(word.word, queryName)}</span>
           {" — "}
           {categoryText(word.category)}
         </li>
@@ -54,6 +63,7 @@ function SmallNotice({
   more,
   follow,
   kind,
+  queryName,
 }: {
   line: string;
   toggle: string;
@@ -61,6 +71,7 @@ function SmallNotice({
   more: number;
   follow: string;
   kind: "all-small" | "some-small";
+  queryName?: string | null;
 }) {
   const [open, setOpen] = useState(false);
   const headingId = useId();
@@ -97,7 +108,7 @@ function SmallNotice({
         </p>
       </div>
       <div id={panelId} hidden={!open} data-testid="descriptive-detail" className="pl-[23px]">
-        <WordList words={words} more={more} />
+        <WordList words={words} more={more} queryName={queryName} />
         <p className="mt-2 break-words text-[12px] leading-relaxed text-sub">{follow}</p>
       </div>
     </section>
@@ -136,13 +147,14 @@ export default function DescriptiveNotice({
       <SmallNotice
         kind={kind}
         line={someGenericLine(
-          words.map((word) => word.word),
+          words.map((word) => displayWord(word.word, queryName)),
           more,
         )}
         toggle={NOTICE_TEXT.someToggle}
         words={words}
         more={more}
         follow={NOTICE_TEXT.someFollow}
+        queryName={queryName}
       />
     );
   }
@@ -155,6 +167,7 @@ export default function DescriptiveNotice({
         words={words}
         more={more}
         follow={NOTICE_TEXT.follow}
+        queryName={queryName}
       />
     );
   }
@@ -191,7 +204,7 @@ export default function DescriptiveNotice({
           >
             {bigLine(name)}
           </p>
-          <WordList words={words} more={more} />
+          <WordList words={words} more={more} queryName={queryName} />
           <p className="mt-2 break-words text-[12.5px] leading-relaxed text-ink">
             {NOTICE_TEXT.follow}
           </p>
@@ -202,7 +215,9 @@ export default function DescriptiveNotice({
               {goodsWord && (
                 <>
                   {" "}
-                  <span data-testid="descriptive-example">{tipExample(goodsWord.word)}</span>
+                  <span data-testid="descriptive-example">
+                    {tipExample(displayWord(goodsWord.word, queryName))}
+                  </span>
                 </>
               )}
             </li>

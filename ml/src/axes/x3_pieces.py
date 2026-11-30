@@ -24,6 +24,7 @@
 
 from __future__ import annotations
 
+import functools
 import re
 import threading
 from collections import OrderedDict
@@ -140,16 +141,44 @@ def clear_cache() -> None:
         _pieces_cache.clear()
 
 
+# 이름·뺄 낱말 → 토큰, 토큰 → 글자·사전어 여부를 같은 값으로 다시 쓰는 캐시 — 관념 풀이 요청마다
+# DB 이름 수백 개와 쌍의 글자를 만든다(2026-11-30 B5, 값은 그대로)
+TEXT_CACHE_SIZE = 200_000
+
+
+@functools.lru_cache(maxsize=TEXT_CACHE_SIZE)
+def _tokens(name: str, generic: frozenset[str] = frozenset()) -> tuple[str, ...]:
+    return tuple(normalize_name(name, extra_generic=generic))
+
+
+@functools.lru_cache(maxsize=TEXT_CACHE_SIZE)
+def _text(tokens: tuple[str, ...]) -> str:
+    return text_of(tokens)
+
+
+@functools.lru_cache(maxsize=TEXT_CACHE_SIZE)
+def _word_in(tokens: tuple[str, ...]) -> bool:
+    return _has_word(tokens)
+
+
+def warm(name: str) -> None:
+    """DB 이름 쪽 토큰·글자를 미리 계산해 둔다(관념 캐시를 만들 때 — 요청에서는 같은 값을 꺼내
+    쓴다, 2026-11-30 B5)."""
+    tokens = _tokens(name)
+    _word_in(tokens)
+    _text(tokens)
+
+
 def pair_texts(name_a: str, name_b: str, generic: frozenset[str]) -> tuple[str, str] | None:
     """쌍에서 견줄 글자(결함 둘 수정) — 판정이 꺼지면 None."""
-    full_a, full_b = normalize_name(name_a), normalize_name(name_b)
-    if not (_has_word(full_a) and _has_word(full_b)):
+    generic = frozenset(generic)
+    full_a, full_b = _tokens(name_a), _tokens(name_b)
+    if not (_word_in(full_a) and _word_in(full_b)):
         return None
-    left_a = normalize_name(name_a, extra_generic=generic)
-    left_b = normalize_name(name_b, extra_generic=generic)
-    if _has_word(left_a) and _has_word(left_b):
-        return text_of(left_a), text_of(left_b)
-    return text_of(full_a), text_of(full_b)
+    left_a, left_b = _tokens(name_a, generic), _tokens(name_b, generic)
+    if _word_in(left_a) and _word_in(left_b):
+        return _text(left_a), _text(left_b)
+    return _text(full_a), _text(full_b)
 
 
 def similarity(text_a: str, text_b: str, *, vector: Vector, baseline: float) -> float:

@@ -26,7 +26,12 @@ import {
   crossGoodsMoreTitle,
   showsCrossGoodsOverallLine,
 } from "@/lib/crossGoods";
-import { NOTICE_TEXT, showsWholeNameLine } from "@/lib/descriptiveNotice";
+import {
+  NOTICE_TEXT,
+  goodsHintLine,
+  goodsHintWord,
+  showsWholeNameLine,
+} from "@/lib/descriptiveNotice";
 import { ANNOUNCE_TEXT } from "@/lib/announce";
 import { josaEulReul, josaEunNeun, josaEuroRo } from "@/lib/josa";
 import {
@@ -38,6 +43,12 @@ import {
 import { LogoOnlyNotice, PhotoNotice, QuerySummary } from "@/components/ResultExtras";
 // v1 결과 화면의 시각 4상태 문구(API 계약 v2 §4-5: v1 과 같은 문구로 보여 준다)
 import { GRADE_VIEW as VISUAL_STATUS_VIEW } from "@/components/visualStatusView";
+
+/** (B3) 시각 유사 상태를 정한 등록상표 — "이름(출원번호)", 이름이 없으면 "출원번호 …"만. */
+export function visualStatusMarkText(mark: { id: string; title: string | null }): string {
+  const title = mark.title?.trim();
+  return title ? `${title}(${mark.id})` : `출원번호 ${mark.id}`;
+}
 
 // API 계약 v2 §4-4
 const GRADE_VIEW: Record<
@@ -734,6 +745,8 @@ export default function ResultViewV2({
   const famousLevel = famousBannerLevel(result.famous);
   const famousAfterNotice = famousLevel === FAMOUS_LEVEL_DESCRIPTIVE;
   const famousState = famousBannerState(result.famous);
+  // (B8) 업종을 고르지 않은 질의 — 어느 업종에서든 상품을 설명할 수 있는 낱말이 있으면 한 줄
+  const goodsHint = goodsHintWord(result.name_words, famousState, queryName);
   // 로고만 넣은 검색 — 이름이 없고 이미지가 있는 질의(이미지가 없으면 visual_status 가 null, §2-1)
   const logoOnly = !queryHasName && overall.visual_status !== null;
   // 로고만 넣은 검색의 상표명 입력 안내(§4-9) — 뜨면 같은 내용의 기존 줄("로고에서 '…'을(를) 읽었어요"·
@@ -764,6 +777,14 @@ export default function ResultViewV2({
         famousBanner={famousState}
         onRename={onRename}
       />
+      {goodsHint && (
+        <p
+          data-testid="goods-hint"
+          className="rounded-lg border border-line bg-card px-4 py-3 text-[12.5px] leading-relaxed text-ink break-words"
+        >
+          {goodsHintLine(goodsHint)}
+        </p>
+      )}
       {famousAfterNotice && famousBanner}
       {photoNotice && <PhotoNotice text={photoNotice} />}
       {logoOnlyKind && (
@@ -880,8 +901,14 @@ export default function ResultViewV2({
             </div>
 
             {overall.visual_status && (
-              <p className="mt-2 text-[11px] text-sub">
+              <p data-testid="visual-status" className="mt-2 break-words text-[11px] text-sub">
                 시각 유사 상태: {VISUAL_STATUS_VIEW[overall.visual_status].headline}
+                {overall.visual_status_mark && (
+                  <>
+                    {" — "}
+                    {visualStatusMarkText(overall.visual_status_mark)}
+                  </>
+                )}
               </p>
             )}
 

@@ -21,8 +21,8 @@
 | `meta` | n·CV AUC(심결 0.6184·현실 0.9113)·Brier·채택 규칙·입력 정의·`sigma_selection`·`risk_min_support`·`grade_precision`·`pattern_choice`·`coupling_floors`·`monotonicity`(학습 행 검사)·`indicator_reference`(지시변수 구조 참고 모델 — miss_x2img 0.56) |
 
 재학습(프로젝트 루트, KIPRIS 호출 0, 기본 2방법 약 13초): `ml/venv/bin/python ml/scripts/pairs_features.py --fill-easy-images`(쉬운 음성 이미지 축, 5초) →
-`ml/venv/bin/python ml/scripts/train_risk_model.py`(이 파일 `risk_model_v1.json` 에 쓴다 — 런타임 `V13_MODEL_PATH`). 2026-11-29 부터 서비스 기본 모델은 아래
-`risk_model_v1.4.11.json`(런타임 `MODEL_VERSION` risk_model_v1.4.11, `DEFAULT_MODEL_PATH`; 같은 날 PR #131 은 `risk_model_v1.4.10.json`, PR #128 은 `risk_model_v1.4.9.json`, PR #127 은 `risk_model_v1.4.8.json`, 2026-11-26 은 `risk_model_v1.4.7.json`, 2026-11-24 는 `risk_model_v1.4.6.json`, 같은 날 PR #112 는 `risk_model_v1.4.5.json`, 2026-11-23 은 `risk_model_v1.4.3.json`·`risk_model_v1.4.2.json`·`risk_model_v1.4.1.json`, 2026-11-20–22 는 `risk_model_v1.4.json`)이고 이 파일은 이름 있는 계수의 원본으로 남는다. v1–v1.2.1 JSON 도 적재한다
+`ml/venv/bin/python ml/scripts/train_risk_model.py`(이 파일 `risk_model_v1.json` 에 쓴다 — 런타임 `V13_MODEL_PATH`). 2026-11-30 부터 서비스 기본 모델은 아래
+`risk_model_v1.4.12.json`(런타임 `MODEL_VERSION` risk_model_v1.4.12, `DEFAULT_MODEL_PATH`; 2026-11-29 PR #133 은 `risk_model_v1.4.11.json`, PR #131 은 `risk_model_v1.4.10.json`, PR #128 은 `risk_model_v1.4.9.json`, PR #127 은 `risk_model_v1.4.8.json`, 2026-11-26 은 `risk_model_v1.4.7.json`, 2026-11-24 는 `risk_model_v1.4.6.json`, 같은 날 PR #112 는 `risk_model_v1.4.5.json`, 2026-11-23 은 `risk_model_v1.4.3.json`·`risk_model_v1.4.2.json`·`risk_model_v1.4.1.json`, 2026-11-20–22 는 `risk_model_v1.4.json`)이고 이 파일은 이름 있는 계수의 원본으로 남는다. v1–v1.2.1 JSON 도 적재한다
 (패턴 없는 JSON 은 최상위 계수 집합 하나로, 없는 키는 규칙 미적용).
 
 런타임은 이름 없는 이미지+업종 집합(`nameless_patterns["x2_whole+x4"]`)의 **곱하기 항**도 읽는다(2026-11-24, 설계 §7-12 — 서비스 기본
@@ -48,9 +48,13 @@ v1.4.6 이 켠다): 이름 곱 `x1_d×x4`·`x2_text_d×x4`·`x3_d×x4`·
 응답의 선택 필드를 더한다(계약 v2 §2-6). 위험도 계산(`risk_score`)에는 쓰지 않는 표시다 — 키가 없는 JSON(v1.4.6 까지)은 예전과 똑같이
 동작한다. 적재 검증: `enabled` 는 true/false, 켜려면 `version` 과 64자리 16진수 `confirmed_sha256` 이 있어야 한다.
 
-## `risk_model_v1.4.11.json` — v1.4.11 (엔진 규칙의 판 v1.4.11 — 식별력 판정의 정리 다섯), 서비스 기본 모델 (2026-11-29)
+## `risk_model_v1.4.12.json` — v1.4.12 (엔진 규칙의 판 v1.4.12 — (3)(4) 보정 둘), 서비스 기본 모델 (2026-11-30)
 
-**2026-11-29 부터 서비스가 읽는 기본 모델이다**(`DEFAULT_MODEL_PATH` = `V1411_MODEL_PATH`). 아래 `risk_model_v1.4.10.json` 에서 판 이름
+**2026-11-30 부터 서비스가 읽는 기본 모델이다**(`DEFAULT_MODEL_PATH` = `V1412_MODEL_PATH`). 아래 `risk_model_v1.4.11.json` 에서 판 이름(`version`)과 설명(`meta.rules` — 판 `rules` v1.4.12 와 항목 `items` 열)만 다르다 — 계수·등급 기준·단독 임계값·규칙 표시는 그대로다. 달라지는 것은 엔진 규칙(`ml/src/rules.py`)의 판이다: v1.4.11 의 항목 여덟 + 음식 제공 서비스 유사군(S120602·S120603)이 있는 질의의 먹고 마시는 상품(29·30·32·33류) 1호(`food_service_generic`)·명칭에 상품이 적히지 않은 종합 판매업 유사군(S2090)은 35류의 3호를 좁히지 않음(`general_retail_descriptive`) — 통합 모델 설계 §7-21, 식별력 설계 §13. 되돌리기 `MARKLENS_RULES=v1.4.11` → v1.4.11, `v1.4.10` → v1.4.10, `v1.4.9` → v1.4.9(`resolve_model_path`·`RULES_MODEL_PATHS`). `ml/tests/test_risk_model.py` 가 v1.4.11 과 다른 키가 `version`·`meta.rules` 뿐인지, `items` 가 `rules.ITEMS` 인지 본다.
+
+## `risk_model_v1.4.11.json` — v1.4.11 (엔진 규칙의 판 v1.4.11 — 식별력 판정의 정리 다섯), v1.4.12 의 원본 (2026-11-29)
+
+**2026-11-29 PR #133 에서 서비스가 읽던 기본 모델이다**(`V1411_MODEL_PATH` — 지금 기본은 위 v1.4.12). 아래 `risk_model_v1.4.10.json` 에서 판 이름
 (`version`)과 설명(`meta.rules` — 엔진 규칙의 판 `rules` v1.4.11 과 그 항목 `items` 여덟)만 다르다 — 계수·등급 기준·단독 임계값·규칙
 표시는 v1.4.10 그대로다. 달라지는 것은 엔진 규칙(`ml/src/rules.py`)의 판이다: v1.4.10 의 항목 셋 + 식별력 판정의 정리 다섯 —
 보통 낱말인 유명 낱말 12를 그 업종의 3호에(`famous_common_terms` — `shared/distinctiveness/descriptive_terms_added.json`), 회사 형태
