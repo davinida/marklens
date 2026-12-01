@@ -67,6 +67,7 @@ if str(ML_ROOT) not in sys.path:
 # x2_benchmark 가 torch → faiss 순서로 import 한다(ml/src/search.py 주석). 그 뒤에 축 함수.
 from scripts.x2_benchmark import mark_label  # noqa: E402
 from src import photo_mark, rules  # noqa: E402
+from src.axes import x3_pieces  # noqa: E402
 from src.axes import x3_semantic as x3  # noqa: E402
 from src.axes.distinctiveness import Distinctiveness, load_distinctiveness  # noqa: E402
 from src.axes.x1_phonetic import has_pronunciation, phonetic_similarity  # noqa: E402
@@ -81,6 +82,9 @@ DEFAULT_OUT = DEFAULT_BASE / "pairs_features.csv"
 # 학습된 규칙(1 = v0.2–v0.3 부분열)으로 둔다 — 다시 만들어도 같은 파일. 2(v0.4)는
 # --weak-run-version 2.
 WEAK_RUN_VERSION = 1
+# 관념 점수 방식(2026-12-01 12월 재학습): minilm = 라이브러리 기본(v1.4.7 까지의 학습 특징 — 다시
+# 만들어도 같은 파일), labse = 서비스 v1.4.8 부터의 조각 비교(x3_pieces). --x3-scorer labse.
+X3_SCORER = x3.SCORER_MINILM
 DEFAULT_METADATA = ML_ROOT / "data" / "kipris_metadata.json"
 DEFAULT_X2_CACHE = DEFAULT_BASE / "x2_cache_v0.npz"  # 심결 추출 이미지 CLIP 임베딩(sha256 키)
 DEFAULT_INDEX = ML_ROOT / "data" / "index" / "kipris.faiss"  # 서비스 색인 — DB 이미지 임베딩
@@ -98,6 +102,7 @@ META_COLUMNS = [
     "상표유형_출처", "이름A", "이름B", "이름B_출처", "메모", "pair_source", "회차", "쌍키", "보강",
 ]
 DEFAULT_QUEUE_NAME = "curation_queue.csv"  # labels.csv 옆 — 라벨링 회차(회차 열)
+FIRST_AUGMENT_ROUND = 2  # 2등급 보강(sheet --augment-queue)을 처음 한 라벨링 회차
 AXIS_COLUMNS = [
     "x1", "x2_text", "x2_fig", "x2_whole", "x3", "x3_raw", "x4", "x1_d", "x2_text_d", "x3_d",
     "x2_text_v2", "x2_text_d_v2",  # 철자 v2(2026-11-20, x2_ortho 모듈 설명) — 앞의 둘은 v1
@@ -128,16 +133,21 @@ def target_rows(rows: list[dict]) -> list[dict]:
 
 def label_rounds(queue_rows: list[dict]) -> dict[str, str]:
     """심판번호 → 라벨링 회차. 큐(curation_queue.csv)의 round 를 쓰되, 보강 열이 찬 항목(sheet
-    --augment-queue 로 넣은 2등급)은 큐의 마지막 회차다 — 보강은 그 회차 라벨링에서 큐에 들어가므로
-    1차 수집분이라도 2차 라벨링 행이다(2026-11-12 2차 라벨링: 1차 수집분 11건)."""
-    rounds = [int(r["round"]) for r in queue_rows if (r.get("round") or "").isdigit()]
-    last = str(max(rounds)) if rounds else ""
+    --augment-queue 로 넣은 2등급)은 max(그 행의 round, 2) — 보강은 2차 라벨링부터라 1차 수집분은
+    2차 라벨링 행이고(2026-11-12 2차 라벨링: 1차 수집분 11건), 2·3차 수집분은 그 회차에서
+    라벨링했다."""
     out: dict[str, str] = {}
     for row in queue_rows:
         number = row.get("심판번호", "")
         if not number:
             continue
-        out[number] = last if (row.get("보강") or "").strip() else (row.get("round") or "")
+        own = (row.get("round") or "").strip()
+        if (row.get("보강") or "").strip() and own.isdigit():
+            # 2026-12-01: 큐의 마지막 회차가 아니라 max(그 행의 회차, 2) — 보강은 2차 라벨링부터라
+            # 1차 수집분은 2차, 2·3차 수집분은 그 회차에 라벨링했다(3차 큐가 더해진 뒤 2차 보강
+            # 행이 3 으로 보이던 것을 고침)
+            own = str(max(int(own), FIRST_AUGMENT_ROUND))
+        out[number] = own
     return out
 
 
@@ -243,9 +253,26 @@ def _float(value) -> float | None:
         return None
 
 
-def x3_scores(name_a: str, name_b_: str) -> tuple[float, float | None]:
-    """(게이트 적용 X3, 게이트 없는 X3). 게이트 없는 값은 정규화 텍스트가 한쪽이라도 비면 None."""
-    gated = x3.semantic_similarity(name_a, name_b_)
+def x3_similarity(name_a: str, name_b_: str, model: Distinctiveness | None = None, *,
+                  extra_generic: frozenset[str] = frozenset()) -> float:
+    """게이트 적용 관념 점수 — X3_SCORER 가 labse 면 서비스(pair_axes.compute_pair_axes 의
+    x3_scorer="labse")와 같은 조각 비교 x3_pieces.score(후보 쪽 조각은 그 식별력 모델로), 아니면
+    라이브러리 기본 semantic_similarity(MiniLM). 두 방식 모두 한쪽이라도 뜻이 없으면 0.0."""
+    if X3_SCORER != x3.SCORER_LABSE:
+        return x3.semantic_similarity(name_a, name_b_, extra_generic=extra_generic)
+    if not (x3.has_meaning(name_a) and x3.has_meaning(name_b_)):
+        return 0.0
+    model = model or load_distinctiveness(engine=True)
+    value = x3_pieces.score(name_a, name_b_, frozenset(extra_generic),
+                            x3_pieces.pieces_for(name_b_, model))
+    return 0.0 if value is None else value
+
+
+def x3_scores(name_a: str, name_b_: str,
+              model: Distinctiveness | None = None) -> tuple[float, float | None]:
+    """(게이트 적용 X3, 게이트 없는 X3). 게이트 없는 값은 정규화 텍스트가 한쪽이라도 비면 None.
+    게이트 없는 값은 분석용이라 관념 점수 방식과 상관없이 MiniLM 코사인이다."""
+    gated = x3_similarity(name_a, name_b_, model)
     text_a, text_b = x3.embedding_text(name_a), x3.embedding_text(name_b_)
     if not text_a or not text_b:
         return gated, None
@@ -287,7 +314,7 @@ def name_axes(name_a: str, name_b_: str, goods: frozenset[str], model: Distincti
            "weak_b": ";".join(sorted(model.weak_tokens(name_b_, goods or None)))}
     if not (name_a and name_b_):
         return out
-    gated, raw = x3_scores(name_a, name_b_)
+    gated, raw = x3_scores(name_a, name_b_, model)
     generic = model.pair_generic(name_a, name_b_, goods or None, weak_run_version=WEAK_RUN_VERSION)
     short_near = rules.enabled("short_spelling")
     out.update({
@@ -301,7 +328,7 @@ def name_axes(name_a: str, name_b_: str, goods: frozenset[str], model: Distincti
         "x2_text_v2": _fmt(orthographic_similarity(name_a, name_b_, version=2)),
         "x2_text_d_v2": _fmt(orthographic_similarity(name_a, name_b_, extra_generic=generic,
                                                      version=2)),
-        "x3_d": _fmt(x3.semantic_similarity(name_a, name_b_, extra_generic=generic)),
+        "x3_d": _fmt(x3_similarity(name_a, name_b_, model, extra_generic=generic)),
     })
     return out
 
@@ -782,7 +809,9 @@ def refresh_easy(easy_path: Path, features_path: Path, labels_path: Path,
                                         db_embeddings=db_embeddings)
     write_csv(easy_path, rows)
     report["db_레코드(기존 수집, 이름 있음)"] = len(db_records)
-    report["x3_모델"] = x3.embedder_name()
+    report["x3_모델"] = (f"{x3.SCORER_LABSE}(x3_pieces)" if X3_SCORER == x3.SCORER_LABSE
+                        else x3.embedder_name())
+    report["식별력_결합_규칙"] = WEAK_RUN_VERSION
     report["출력"] = str(easy_path)
     return report
 
@@ -883,7 +912,9 @@ def run(labels_path: Path, image_pairs_path: Path, out_path: Path, *,
         easy_path = out_path.with_name(out_path.stem + "_easy.csv")
         write_csv(easy_path, easy_rows)
         report["쉬운_음성"] = {**easy_report, "출력": str(easy_path)}
-    report["x3_모델"] = x3.embedder_name()
+    report["x3_모델"] = (f"{x3.SCORER_LABSE}(x3_pieces)" if X3_SCORER == x3.SCORER_LABSE
+                        else x3.embedder_name())
+    report["식별력_결합_규칙"] = WEAK_RUN_VERSION
     report["출력"] = str(out_path)
     report_path = out_path.with_name(out_path.stem + "_report.json")
     report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -908,8 +939,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--weak-run-version", type=int, choices=(1, 2), default=WEAK_RUN_VERSION,
                         help="식별력 결합 규칙의 약한 토큰열 버전(1 = 지금 계수의 학습 특징, "
                              "2 = v0.4)")
+    parser.add_argument("--x3-scorer", choices=(x3.SCORER_MINILM, x3.SCORER_LABSE),
+                        default=X3_SCORER,
+                        help="관념 점수 방식(minilm = 라이브러리 기본·지금 학습 특징, "
+                             "labse = 서비스 v1.4.8 부터의 조각 비교)")
     args = parser.parse_args(argv)
     globals()["WEAK_RUN_VERSION"] = args.weak_run_version
+    globals()["X3_SCORER"] = args.x3_scorer
     providers = default_easy_image_providers(base=args.image_pairs.parent)
     if args.refresh_easy:
         report = refresh_easy(args.out.with_name(args.out.stem + "_easy.csv"), args.out,

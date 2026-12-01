@@ -25,6 +25,8 @@
 `risk_model_v1.4.12.json`(런타임 `MODEL_VERSION` risk_model_v1.4.12, `DEFAULT_MODEL_PATH`; 2026-11-29 PR #133 은 `risk_model_v1.4.11.json`, PR #131 은 `risk_model_v1.4.10.json`, PR #128 은 `risk_model_v1.4.9.json`, PR #127 은 `risk_model_v1.4.8.json`, 2026-11-26 은 `risk_model_v1.4.7.json`, 2026-11-24 는 `risk_model_v1.4.6.json`, 같은 날 PR #112 는 `risk_model_v1.4.5.json`, 2026-11-23 은 `risk_model_v1.4.3.json`·`risk_model_v1.4.2.json`·`risk_model_v1.4.1.json`, 2026-11-20–22 는 `risk_model_v1.4.json`)이고 이 파일은 이름 있는 계수의 원본으로 남는다. v1–v1.2.1 JSON 도 적재한다
 (패턴 없는 JSON 은 최상위 계수 집합 하나로, 없는 키는 규칙 미적용).
 
+2026-12-01 12월 재학습(설계 §7-22): 1·2·3차 정답 데이터로 만든 후보 넷(여섯 계수 다시·4-b 변형 L·S·관념 계수만)과 2차 시도(여섯 계수 안에 집합별 등급 기준 — `R0b.json`)가 모두 채택 조건에 못 미쳐 **이 폴더에 새 JSON 을 더하지 않았다** — 서비스 기본은 그대로 `risk_model_v1.4.12.json`. 후보 JSON(`R0.json`·`R1.json`·`R3.json`·`R0b.json`, 판 이름 risk_model_v1.5 — 넣지 않음)·고정 파일·학습 보고는 데이터 저장소 `ml/data/trials/retrain_dec/`, 도구는 `ml/scripts/retrain_dec.py`.
+
 런타임은 이름 없는 이미지+업종 집합(`nameless_patterns["x2_whole+x4"]`)의 **곱하기 항**도 읽는다(2026-11-24, 설계 §7-12 — 서비스 기본
 v1.4.5 가 선형 곱을 쓴다, 아래): `features` 의 `x2_whole×x4`·`x2_whole×도형계×x4`(선형 곱)나 `hinge(x2_whole;c문자계;c도형계)×x4`·
 `…×도형계×x4`(꺾인 곱 — max(0, x2_whole − c)·x4, c 는 유형 묶음별), 계수 ≥ 0, 기여도는 X4. 그 집합에 `goods_rule:

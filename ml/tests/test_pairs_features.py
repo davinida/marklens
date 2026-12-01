@@ -130,9 +130,10 @@ def test_build_features_scores_flags_and_image_join():
     assert r5["has_meaning_a"] == 0 and r5["x3"] == "0.0000" and r5["x3_raw"] == "1.0000"
 
 
-def test_label_rounds_puts_augmented_items_in_last_round(tmp_path):
-    """회차 = 라벨링 회차: 큐의 round, 보강 열이 찬 항목은 큐의 마지막 회차(1차 수집분이라도 2차
-    라벨링). 큐에 없는 사건은 labels.csv 의 round, 둘 다 없으면 빈 값."""
+def test_label_rounds_puts_augmented_items_in_their_labelling_round(tmp_path):
+    """회차 = 라벨링 회차: 큐의 round, 보강 열이 찬 항목은 max(그 round, 2)(1차 수집분이라도 2차
+    라벨링, 3차 큐가 더해져도 2차 보강은 2). 큐에 없는 사건은 labels.csv 의 round, 둘 다 없으면 빈
+    값."""
     queue = [
         {"심판번호": "R1", "round": "1", "보강": ""},
         {"심판번호": "R2", "round": "1", "보강": "도형 추정"},
@@ -140,6 +141,12 @@ def test_label_rounds_puts_augmented_items_in_last_round(tmp_path):
     ]
     rounds = pf.label_rounds(queue)
     assert rounds == {"R1": "1", "R2": "2", "R4": "2"}
+    later = pf.label_rounds(queue + [
+        {"심판번호": "R6", "round": "2", "보강": "결론 조문 추출 실패"},
+        {"심판번호": "R7", "round": "3", "보강": ""},
+        {"심판번호": "R8", "round": "3", "보강": "결론 조문 추출 실패"},
+    ])
+    assert later == {"R1": "1", "R2": "2", "R4": "2", "R6": "2", "R7": "3", "R8": "3"}
     assert pf.label_rounds([]) == {}
     labels = [dict(row) for row in LABELS]
     labels[2]["round"] = "1"  # R3: 큐에 없음 → labels 의 round
