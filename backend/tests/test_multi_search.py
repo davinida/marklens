@@ -448,6 +448,48 @@ def test_rule_image_only_with_ocr_text_suggests_name(client, monkeypatch):
     assert all(c["risk"]["figure_caveat"] for c in data["candidates"])
 
 
+def _without_timings(data: dict) -> dict:
+    meta = {k: v for k, v in data["meta"].items() if k not in ("elapsed_ms", "timings")}
+    return {**data, "meta": meta}
+
+
+@pytest.mark.parametrize("name", [None, NAME])
+def test_concurrent_ocr_gives_the_same_response(client, monkeypatch, name):
+    """S-1(2026-12-01): 유형 OCR 을 후보 풀과 함께 돌려도 응답이 같다(시간 필드 말고)."""
+    monkeypatch.setattr(config, "OCR_ENABLED", True)
+    monkeypatch.setattr(ms.ocr, "detect", _ocr_reads("BLU hands"))
+    monkeypatch.setattr(ms, "CONCURRENT_OCR", False)
+    before = engine.multi_search(image=_image(), name=name).to_dict()
+    monkeypatch.setattr(ms, "CONCURRENT_OCR", True)
+    after = engine.multi_search(image=_image(), name=name).to_dict()
+    assert _without_timings(before) == _without_timings(after)
+
+
+def test_type_ocr_runs_while_the_image_is_embedded(client, monkeypatch):
+    """OCR 이 이미지 임베딩이 끝나기를 기다리게 해도 바로 끝난다 — 함께 돌지 않으면 2초 걸린다."""
+    import threading
+    import time
+
+    embedded = threading.Event()
+    real_encode = engine.encode_image
+
+    def encode(image):
+        embedded.set()
+        return real_encode(image)
+
+    def slow_detect(image, timeout=None):
+        embedded.wait(2.0)
+        return _ocr_reads("BLU hands")(image)
+
+    monkeypatch.setattr(config, "OCR_ENABLED", True)
+    monkeypatch.setattr(ms.ocr, "detect", slow_detect)
+    monkeypatch.setattr(engine, "encode_image", encode)
+    started = time.perf_counter()
+    data = engine.multi_search(image=_image()).to_dict()
+    assert time.perf_counter() - started < 1.5
+    assert data["overall"]["query_type"]["suggested_name"] == "BLU hands"
+
+
 def test_rule_image_only_without_text_is_figure(client, monkeypatch):
     monkeypatch.setattr(config, "OCR_ENABLED", True)
     monkeypatch.setattr(ms.ocr, "detect", _ocr_reads("", text_ratio=0.0, fig_ratio=0.7))

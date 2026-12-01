@@ -234,7 +234,7 @@ def test_image_text_is_checked_only_without_a_name(client, monkeypatch):
     새로 돌리지 않는다."""
     calls = []
 
-    def resolve(image, name, override):
+    def resolve(image, name, override, pending=None):  # pending — 풀과 함께 돌린 OCR(S-1)
         calls.append(name)
         return ms.QueryType("결합-도형요부", "ocr", {"text_ratio": 0.3, "fig_ratio": 0.4},
                             suggested_name=None if name else "STARBUCKS COFFEE"), False
