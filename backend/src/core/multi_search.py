@@ -84,6 +84,7 @@ import re
 import sys
 import threading
 import time
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 
 import numpy as np
@@ -122,6 +123,13 @@ POOL_PHONETIC = 20
 POOL_SPELLING = 20
 POOL_SEMANTIC = 5
 POOL_GOODS = 20
+# 유형 판정 OCR 을 후보 풀과 함께 돌린다(2026-12-01, 한계 정리 S-1 — 결과 불변). query_type 은
+# 후보 풀 뒤의 make_context 에서야 쓰이므로 search_pool 이 처음에 ocr.detect 를 이 스레드에 넘기고
+# 풀(이미지 임베딩·이미지·발음·철자·관념·상품)을 계산한 뒤 결과를 받는다. detect 는 그대로라(시간
+# 상한은 detect 가 불린 때부터 OCR_TIMEOUT — 전과 같은 뜻) 판정이 같다. False 면 전처럼 풀보다
+# 먼저 기다린다(측정용).
+CONCURRENT_OCR = True
+_TYPE_OCR = ThreadPoolExecutor(max_workers=8, thread_name_prefix="marklens-type-ocr")
 TOP_K_MIN, TOP_K_MAX = 1, 20
 # ml/data/types.json — precompute_types.py 산출물(비공개 데이터). 없으면 메타데이터 규칙만 쓴다
 TYPES_FILENAME = "types.json"
@@ -163,7 +171,8 @@ GOODS_CAP = "goods_cap"
 CROSS_GOODS_GRADE = "검토 권장"
 CROSS_GOODS_MORE = 5
 # search_pool 단계별 시간(PoolResult.timings 키) — 축 = compute_pair_axes(관념 축 MiniLM 포함),
-# 모델 = 그 밖의 채점(risk_score·nameless_floor 비교·기여도)
+# 모델 = 그 밖의 채점(risk_score·nameless_floor 비교·기여도). 유형(OCR)은 OCR 을 풀과 함께 돌릴 때
+# (CONCURRENT_OCR) 풀을 다 계산한 뒤 OCR 을 더 기다린 시간이다(2026-12-01 부터)
 STAGES = ("유형(OCR)", "이미지 임베딩", "이미지 풀", "발음 풀", "철자 풀", "관념 풀", "상품 풀",
           "축", "모델", "정렬")
 
@@ -744,7 +753,16 @@ def _particle_ro(word: str) -> str:
     return "로"
 
 
-def _resolve_query_type(image, name: str | None, override: str | None) -> tuple[QueryType, bool]:
+def _start_type_ocr(image, override: str | None) -> Future | None:
+    """_resolve_query_type 이 OCR 을 쓸 때(사용자 유형 없음·이미지 있음)만 ocr.detect 를 미리
+    넘긴다."""
+    if override or image is None or not CONCURRENT_OCR:
+        return None
+    return _TYPE_OCR.submit(ocr.detect, image)
+
+
+def _resolve_query_type(image, name: str | None, override: str | None, *,
+                        pending: Future | None = None) -> tuple[QueryType, bool]:
     """(query_type, OCR fallback 여부) — 계약 §2-4 5항(2026-10-24 개정).
 
     type_override 가 있으면 그대로(user). 이름이 있으면 **항상 문자계**: 이미지가 없거나 OCR
@@ -760,7 +778,8 @@ def _resolve_query_type(image, name: str | None, override: str | None) -> tuple[
         return QueryType(mt.model_type(override, "", has_name=has_name), "user", None), False
     if image is None:
         return QueryType("문자", "fallback", None), False
-    detection = ocr.detect(image)
+    # 미리 넘긴 OCR(_start_type_ocr)이 있으면 그 결과 — 같은 ocr.detect 를 먼저 시작했을 뿐이다
+    detection = pending.result() if pending is not None else ocr.detect(image)
     if detection is None:
         return QueryType("문자" if has_name else "도형", "fallback", None), True
     detail = {"text_ratio": detection.text_ratio, "fig_ratio": detection.fig_ratio}
@@ -1241,8 +1260,10 @@ def search_pool(
         timings[stage] = timings.get(stage, 0.0) + (now - clock) * 1000
         clock = now
 
-    query_type, ocr_fallback = _resolve_query_type(image, query_name, override or None)
-    lap("유형(OCR)")
+    pending_ocr = _start_type_ocr(image, override or None)  # 풀과 함께(S-1) — 결과는 아래에서
+    if pending_ocr is None:
+        query_type, ocr_fallback = _resolve_query_type(image, query_name, override or None)
+        lap("유형(OCR)")
     x3_on = bool(config.X3_ENABLED) and semantic_search.state.enabled
 
     # ---- 후보 풀 ----
@@ -1324,6 +1345,10 @@ def search_pool(
             counts["goods"] += 1
         lap("상품 풀")
     counts["total"] = len(pool)
+    if pending_ocr is not None:
+        query_type, ocr_fallback = _resolve_query_type(image, query_name, override or None,
+                                                       pending=pending_ocr)
+        lap("유형(OCR)")  # 함께 돌릴 때는 풀을 다 계산한 뒤 OCR 을 더 기다린 시간
 
     ctx = make_context(query_name, goods, query_embedding, query_type, x3_on)
     scored_candidates = [score_record(record, ctx, image_similarity, timings)
