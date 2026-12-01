@@ -99,10 +99,10 @@ export async function POST(request: Request): Promise<Response> {
 
   const typeOverride = form.get("type_override") as string | null;
   if (typeOverride !== null && !MARK_TYPES.has(typeOverride)) {
-    return jsonError(422, "type_override는 문자·도형·결합 중 하나여야 해요.", requestId);
+    return jsonError(422, "유형은 문자·도형·결합 중 하나로 골라 주세요.", requestId);
   }
   if (image === null && !name && goodsCodes.length === 0) {
-    return jsonError(400, "image, name, goods_codes 중 하나는 있어야 해요.", requestId);
+    return jsonError(400, "로고·상표 이름·업종 중 하나는 넣어 주세요.", requestId);
   }
 
   // Rebuild the body so verification tokens and unvalidated fields never cross the BFF.

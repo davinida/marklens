@@ -13,9 +13,12 @@ import os
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, HTTPException, Request, status
+from fastapi.exception_handlers import http_exception_handler as default_http_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from slowapi.errors import RateLimitExceeded
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .core.logging_conf import setup_logging
 
@@ -94,6 +97,75 @@ app = FastAPI(
 # 아래 전역 Exception 핸들러보다 먼저(더 구체적인 타입으로) 디스패치된다.
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, rate_limit_exceeded_handler)
+
+
+# === 검증 오류·허용하지 않는 메서드 — 한국어 해요체(견고성 점검 R-P2-6, 계약 v2 §5-1) ===
+# FastAPI 기본은 pydantic 의 영어 목록(422)·"Method Not Allowed"(405)다. 상태 코드·헤더(Allow 등)는
+# 그대로 두고 detail 만 문장 하나로 바꾼다. 다른 HTTPException 은 FastAPI 기본 처리 그대로.
+_VALIDATION_REASONS = {
+    "missing": "꼭 넣어야 해요",
+    "int_parsing": "정수여야 해요",
+    "int_type": "정수여야 해요",
+    "float_parsing": "숫자여야 해요",
+    "float_type": "숫자여야 해요",
+    "bool_parsing": "참·거짓 값이어야 해요",
+    "string_type": "글자여야 해요",
+    "json_invalid": "JSON 형식이 맞지 않아요",
+    "model_attributes_type": "JSON 객체여야 해요",
+    "dict_type": "JSON 객체여야 해요",
+    "list_type": "목록이어야 해요",
+}
+
+
+def validation_detail(path: str, errors: list) -> str:
+    """검증 오류(첫 항목) → 문장 하나. /search/v2 의 top_k 는 본문의 같은 검사와 같은 문장."""
+    first = errors[0] if errors else {}
+    kind = str(first.get("type", ""))
+    if kind == "json_invalid":
+        return "요청 본문이 JSON 형식에 맞지 않아요."
+    loc = [str(part) for part in first.get("loc", ())
+           if not isinstance(part, int) and part not in ("query", "body", "path")]
+    field = ".".join(loc)
+    if path == "/search/v2" and field == "top_k":
+        return search.TOP_K_DETAIL
+    ctx = first.get("ctx") or {}
+    bounds = {
+        "greater_than_equal": ("ge", "이상이어야 해요"),
+        "less_than_equal": ("le", "이하여야 해요"),
+        "greater_than": ("gt", "보다 커야 해요"),
+        "less_than": ("lt", "보다 작아야 해요"),
+        "string_too_long": ("max_length", "자 이하여야 해요"),
+        "string_too_short": ("min_length", "자 이상이어야 해요"),
+    }
+    if kind in bounds and bounds[kind][0] in ctx:
+        key, tail = bounds[kind]
+        spacer = "" if tail.startswith(("자", "보다")) else " "
+        reason = f"{ctx[key]}{spacer}{tail}"
+    else:
+        reason = _VALIDATION_REASONS.get(kind, "형식이 맞지 않아요")
+    if not field:
+        return f"요청 내용이 형식에 맞지 않아요({reason})."
+    return f"{field}는 {reason}."
+
+
+@app.exception_handler(RequestValidationError)
+async def request_validation_handler(request: Request, exc: RequestValidationError):
+    return JSONResponse(
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        content={"detail": validation_detail(request.url.path, list(exc.errors()))},
+    )
+
+
+@app.exception_handler(StarletteHTTPException)
+async def http_exception_korean_handler(request: Request, exc: StarletteHTTPException):
+    if exc.status_code == status.HTTP_405_METHOD_NOT_ALLOWED:
+        allowed = next((value for key, value in (exc.headers or {}).items()
+                        if key.lower() == "allow"), "")
+        detail = (f"이 주소에는 {request.method} 요청을 보낼 수 없어요. {allowed} 요청만 받아요."
+                  if allowed else f"이 주소에는 {request.method} 요청을 보낼 수 없어요.")
+        return JSONResponse(status_code=exc.status_code, content={"detail": detail},
+                            headers=exc.headers)
+    return await default_http_exception_handler(request, exc)
 
 
 # === 전역 예외 핸들러 ===

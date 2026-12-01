@@ -289,7 +289,13 @@ export default function GoodsPicker({
   const addPreset = useCallback(
     (preset: BusinessPreset) => {
       const result = addPresetGoods(value, preset.지정상품, max);
-      if (result.added > 0) onChange(result.next);
+      if (result.added > 0) {
+        onChange(result.next);
+        // 세트를 넣었으면 검색칸을 비운다(UI 평가 P3-2) — 눌렀던 세트 목록이 닫히므로 포커스는 검색칸으로
+        setQuery("");
+        setOpen(false);
+        inputRef.current?.focus();
+      }
       if (result.overLimit > 0) {
         setNotice(`업종은 최대 ${max}개까지라 ${result.overLimit}개는 추가하지 못했어요.`);
       } else if (result.added === 0) {

@@ -85,6 +85,15 @@ export const SearchV2NameWordsSchema = z
     // 업종을 고르지 않은 질의에서, 어느 업종에서든 1호·3호 목록에 오른 낱말(이름 순서 — 선택 필드,
     // 계약 v2 §2-7, 2026-11-30). 형식이 다르면 이 필드만 버린다.
     goods_words: z.array(z.string()).optional().catch(undefined),
+    // 일곱째부터의 낱말(words 와 같은 꼴 — 선택 필드, 그런 낱말이 있을 때만, 2026-12-01). 형식이 다르면
+    // 이 필드만 버린다 — 화면은 "외 N개"를 펼치지 않고 수만 보인다.
+    more_words: z.array(SearchV2NameWordSchema).optional().catch(undefined),
+    // 판정 전에 버린 낱말(회사 형태·부가어·영문 기능어·한자·다른 글자·기호 — 선택 필드, 있을 때만,
+    // 2026-12-01). kind 는 문자열로 받아 화면이 아는 값만 문구로 바꾼다.
+    dropped: z
+      .array(z.object({ word: z.string(), kind: z.string() }).passthrough())
+      .optional()
+      .catch(undefined),
   })
   .passthrough();
 

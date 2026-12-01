@@ -16,6 +16,8 @@
   --disabled-text: #4e5968;
   --blue: #3182f6;
   --blue-dark: #1b64da;
+  /* 주 버튼을 누르기 전(hover)의 진한 파랑 — 그 전에는 화면마다 #174ea6 을 직접 썼다(UI 평가 P3-4) */
+  --blue-deep: #174ea6;
   --blue-bg: #e8f3ff;
   --caution: #f04452;
   --caution-deep: #c62f3c;
@@ -50,6 +52,7 @@
   --color-disabled-text: var(--disabled-text);
   --color-blue: var(--blue);
   --color-blue-dark: var(--blue-dark);
+  --color-blue-deep: var(--blue-deep);
   --color-blue-bg: var(--blue-bg);
   --color-caution: var(--caution);
   --color-caution-deep: var(--caution-deep);
@@ -67,7 +70,7 @@
   --color-low: var(--low);
   --color-low-bg: var(--low-bg);
   --color-low-text: var(--low-text);
-  --font-sans: var(--font-pretendard), "Pretendard", "Apple SD Gothic Neo",
+  --font-sans: "Pretendard Variable", "Pretendard", "Apple SD Gothic Neo",
     "Segoe UI", "Malgun Gothic", sans-serif;
 }
 
@@ -77,6 +80,10 @@ body {
   font-family: var(--font-sans);
   letter-spacing: 0;
   -webkit-font-smoothing: antialiased;
+  /* 한국어는 낱말 단위로 줄을 바꾼다(UI 평가 P2-2 — "이 / 하"·"있어 / 요" 처럼 낱말 중간에서 끊기지
+     않게). 한 줄보다 긴 낱말(긴 영문·번호)은 줄 끝에서 끊는다. */
+  word-break: keep-all;
+  overflow-wrap: break-word;
 }
 
 button,

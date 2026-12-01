@@ -13,6 +13,12 @@ export function oneLine(text: string): string {
   return text.replace(/\s+/g, " ").trim();
 }
 
+/** 앞뒤 따옴표를 뗀다 — 로고에서 읽은 글자를 '…' 안에 넣을 때 따옴표가 겹치지 않게(UI 평가 P1-3,
+ *  "''전문 대패삼경 57'"). 화면에 보일 때만 쓰고, 이름 칸에 채우는 글자는 서버가 준 그대로다. */
+export function unquote(text: string): string {
+  return text.replace(/^[\s'"‘’“”`´]+|[\s'"‘’“”`´]+$/g, "") || text.trim();
+}
+
 /** 화면용 — DISPLAY_LIMIT 를 넘으면 줄인다(코드 포인트 기준). */
 export function shorten(text: string, limit: number = DISPLAY_LIMIT): string {
   const chars = Array.from(text);
@@ -45,13 +51,15 @@ export function logoOnlyNoticeKind(
 
 /** A형 문장 전체(시험·title 용) — 로고에서 '{읽은 글자}'을(를) 읽었어요. … */
 export function logoReadLine(text: string): string {
-  const read = oneLine(text);
+  const read = unquote(oneLine(text));
   return `${LOGO_ONLY_TEXT.readLead}'${shorten(read)}'${josaEulReul(read)}${LOGO_ONLY_TEXT.readTail}`;
 }
 
 // ---- 서버가 보낸 주의 문구 가운데 자리를 옮기거나 숨기는 것(계약 v2 §2-5) ----------------------
 /** 사진 안내 영역의 이름(화면에는 보이지 않는 제목) */
 export const PHOTO_NOTICE_LABEL = "사진 안내";
+/** 사진 안내의 버튼(UI 평가 P1-10) — 이름·업종은 그대로 두고 로고 파일을 다시 고른다. */
+export const PHOTO_RETRY_BUTTON = "로고 파일로 다시 하기";
 /** PHOTO_QUERY — 맨 위 안내 영역으로 옮긴다(문장은 서버가 준 그대로). */
 export const PHOTO_CAVEAT = "사진으로 보여요 — 로고 파일을 올리면 외관 비교가 더 정확해요";
 /** NAME_SUGGESTED 의 머리·꼬리 — 상표명 입력 안내가 같은 내용을 말할 때 주의 목록에서 뺀다. */

@@ -341,6 +341,8 @@ const STATES: State[] = [
       await page.getByRole("button", { name: "이름 확인" }).click();
       await expect(page.getByText("검색 범위가 일부라 결론을 보류했어요")).toBeVisible();
       await expect(page.getByText(/아래 세 후보 건수는 확인 범위에서 발견된 최소값이에요/)).toBeVisible();
+      // 건수 표·후보 상세는 "자세히 보기" 뒤(UI 평가 P2-4) — 펼친 상태의 글자 대비까지 본다
+      await page.getByRole("button", { name: "자세히 보기" }).click();
       await expect(page.getByText(/후보 상세는 응답 크기 제한으로 1건만 제공됐어요/)).toBeVisible();
       await expect(page.getByRole("heading", { name: "뜻이 비슷한 후보" })).toBeVisible();
     },
@@ -780,7 +782,8 @@ test.describe("accessibility — keyboard and announcements", () => {
     await fillName(page, "블루커피");
     await search(page);
     await expect(line).toHaveText("검색하고 있어요");
-    await expect(page.getByRole("heading", { level: 1, name: "로고를 분석하고 있어요" })).toBeFocused();
+    // 이름만 넣은 검색이라 로고 얘기를 하지 않는다(UI 평가 P2-3)
+    await expect(page.getByRole("heading", { level: 1, name: "상표 이름을 비교하고 있어요" })).toBeFocused();
     expect(await statusTexts(page)).toEqual(["검색하고 있어요"]);
 
     // 결과

@@ -47,8 +47,8 @@ function MatchImage({ match }: { match: PhoneticMatch }) {
 
 function MatchRow({ match }: { match: PhoneticMatch }) {
   const score = phoneticPercentage(match.similarity);
+  // 출원번호는 내부 값이라 보이지 않는다(UI 평가 P2-4) — 출원인·류만
   const meta = [
-    match.출원번호,
     match.출원인,
     match.류.length > 0 ? `제 ${match.류.join("·")}류` : null,
   ]
@@ -90,8 +90,8 @@ export default function PhoneticMatchesSection({
   if (phase.name === "idle") return null;
   const data = phase.name === "result" ? phase.data : null;
   const subtitle = data
-    ? `X1 호칭(발음) 유사도 · DB ${data.searched_count}건 대상 · 참고 정보`
-    : "X1 호칭(발음) 유사도 · 참고 정보";
+    ? `발음 유사도 · 등록상표 ${data.searched_count}건과 비교 · 참고 정보`
+    : "발음 유사도 · 참고 정보";
   const minPercent = data ? Math.round(data.params.min_similarity * 100) : null;
 
   return (

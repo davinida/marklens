@@ -110,6 +110,34 @@ export function moreWordsLine(count: number): string {
   return `외 ${count}개`;
 }
 
+/** "외 N개"를 펼치는 버튼(응답에 more_words 가 있을 때 — 2026-12-01, 한계 정리 U-11). */
+export function moreWordsToggle(count: number, open: boolean): string {
+  return open ? `외 ${count}개 접기` : `외 ${count}개 더 보기`;
+}
+
+/** 싣지 않은 낱말 가운데 식별력 없는 낱말(more_words — 없으면 빈 목록). */
+export function moreGenericWords(nameWords: SearchV2NameWords): SearchV2NameWord[] {
+  return (nameWords.more_words ?? []).filter((word) => !word.distinctive);
+}
+
+// ---- 판정 전에 뺀 낱말(응답의 name_words.dropped — 2026-12-01, 한계 정리 U-11) ---------------------
+/** 낱말 목록 안의 묶음 이름 */
+export const DROPPED_LABEL = "뺀 낱말 · 비교하기 전에 뺐어요";
+export const DROPPED_KIND_TEXT: Record<string, string> = {
+  "회사 형태": "회사 형태를 나타내는 말이에요",
+  부가어: "어느 이름에나 붙는 말이에요",
+  "영문 기능어": "영어의 관사·전치사 같은 말이에요",
+  한자: "한자는 견주지 않아요",
+  "다른 글자": "한글·영문·숫자가 아닌 글자는 견주지 않아요",
+  기호: "기호는 견주지 않아요",
+};
+/** 모르는 종류 */
+export const DROPPED_OTHER_TEXT = "견주지 않는 말이에요";
+
+export function droppedKindText(kind: string): string {
+  return DROPPED_KIND_TEXT[kind] ?? DROPPED_OTHER_TEXT;
+}
+
 // ---- 무엇을 보일지 ----------------------------------------------------------------------------
 export type DescriptiveNoticeKind = "big" | "all-small" | "some-small";
 

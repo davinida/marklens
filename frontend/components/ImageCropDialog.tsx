@@ -72,7 +72,7 @@ export default function ImageCropDialog({
         </p>
       </div>
 
-      <div className="flex min-h-[min(18rem,40dvh)] max-h-[52dvh] items-center justify-center overflow-auto bg-[#111827] p-4">
+      <div className="flex min-h-[min(18rem,40dvh)] max-h-[52dvh] items-center justify-center overflow-auto bg-ink p-4">
         <ReactCrop
           crop={crop}
           onChange={(_, percentCrop) => setCrop(percentCrop)}

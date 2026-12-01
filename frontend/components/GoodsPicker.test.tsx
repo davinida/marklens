@@ -286,8 +286,14 @@ describe("GoodsPicker", () => {
     }
     expect(screen.getByTestId("codes")).toHaveTextContent("G0301,G0502,S120602,S2005");
     expect(screen.getByText("유사군 4개")).toBeVisible();
-    expect(within(card).getByRole("button", { name: "모두 선택됨" })).toBeDisabled();
-    expect(within(card).getByRole("button", { name: "커피 선택됨" })).toBeDisabled();
+    // 세트를 넣으면 검색칸을 비우고 세트 목록을 닫는다 — 포커스는 검색칸(UI 평가 P3-2)
+    expect(input()).toHaveValue("");
+    expect(input()).toHaveFocus();
+    expect(screen.queryByRole("region", { name: "카페 업종 세트" })).not.toBeInTheDocument();
+    await user.type(input(), "카페"); // 다시 찾으면 고른 항목은 "선택됨"
+    const again = await screen.findByRole("region", { name: "카페 업종 세트" });
+    expect(within(again).getByRole("button", { name: "모두 선택됨" })).toBeDisabled();
+    expect(within(again).getByRole("button", { name: "커피 선택됨" })).toBeDisabled();
     // 세트로 추가한 항목도 개별 제거된다(칩을 누르면 입력창이 blur 돼 드롭다운이 닫힌다)
     await user.click(screen.getByRole("button", { name: "커피 제거" }));
     expect(screen.queryByRole("button", { name: "커피 제거" })).not.toBeInTheDocument();

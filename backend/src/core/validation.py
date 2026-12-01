@@ -14,6 +14,10 @@ from PIL import Image, UnidentifiedImageError
 
 from . import config
 
+TOO_LARGE_DETAIL = (
+    f"이미지가 너무 커요. 가로·세로 {config.MAX_IMAGE_DIM}픽셀 이하로 줄여서 올려 주세요."
+)
+
 
 def validate_upload_size(raw_bytes: bytes) -> None:
     """크기 상한 검증."""
@@ -55,6 +59,13 @@ def validate_and_decode(raw_bytes: bytes) -> Image.Image:
     """
     try:
         source = Image.open(io.BytesIO(raw_bytes))
+    except Image.DecompressionBombError:
+        # 픽셀 수가 Pillow 의 상한을 크게 넘으면 헤더를 연 자리에서 거절된다 — 까닭은 크기다
+        # (견고성 점검 R-P2-6: 그 전에는 "이미지 헤더를 읽을 수 없어요.")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=TOO_LARGE_DETAIL,
+        ) from None
     except UnidentifiedImageError:
         raise HTTPException(
             status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,

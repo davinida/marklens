@@ -43,8 +43,8 @@ function MatchImage({ match }: { match: SemanticMatch }) {
 function MatchRow({ match }: { match: SemanticMatch }) {
   // PhoneticMatchesSection 과 같은 백분율 규칙(소수 첫째 자리 내림)·카드·막대.
   const score = phoneticPercentage(match.score);
+  // 출원번호는 내부 값이라 보이지 않는다(UI 평가 P2-4) — 출원인·류만
   const meta = [
-    match.출원번호,
     match.출원인,
     match.류.length > 0 ? `제 ${match.류.join("·")}류` : null,
   ]
@@ -85,8 +85,8 @@ export default function SemanticMatchesSection({
   if (phase.name === "idle") return null;
   const data = phase.name === "result" ? phase.data : null;
   const subtitle = data
-    ? `X3 관념(뜻) 유사도 · DB ${data.searched_count}건 대상 · 참고 정보`
-    : "X3 관념(뜻) 유사도 · 참고 정보";
+    ? `뜻 유사도 · 등록상표 ${data.searched_count}건과 비교 · 참고 정보`
+    : "뜻 유사도 · 참고 정보";
   const minPercent = data ? Math.round((data.threshold ?? data.params.min_score) * 100) : null;
 
   return (

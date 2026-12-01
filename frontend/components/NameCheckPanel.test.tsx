@@ -47,6 +47,21 @@ describe("NameCheckPanel", () => {
     const user = userEvent.setup();
     render(<NameCheckPanel result={resultWithCandidates(12)} />);
 
+    // 처음에는 요약 한 줄만 — 후보 목록은 "자세히 보기" 뒤(UI 평가 P2-4)
+    expect(screen.getByTestId("name-check-summary")).toHaveTextContent(
+      "동일 상표 이름 등록 1건동일 상표 이름 전체 2건등록 상태 후보 12건전체 검색 12건",
+    );
+    expect(screen.queryByRole("button", { name: /BBQ 후보 1/ })).not.toBeInTheDocument();
+    const toggle = screen.getByRole("button", { name: "자세히 보기" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await user.click(toggle);
+    expect(screen.getByRole("button", { name: "자세히 접기" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    expect(screen.getByText(/KIPRIS fixture · \d{4}-\d{2}-\d{2} \d{2}:\d{2} 확인/)).toBeVisible();
+    expect(screen.queryByText(/2026-08-14T00:00:00Z/)).not.toBeInTheDocument();
+
     expect(screen.getByRole("button", { name: /BBQ 후보 6/ })).toBeVisible();
     expect(screen.queryByRole("button", { name: /BBQ 후보 7/ })).not.toBeInTheDocument();
 

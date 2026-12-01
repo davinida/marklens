@@ -179,3 +179,19 @@ def test_api_passes_the_field_through(client):
     assert body["name_words"]["words"][0]["category"] == "상품 이름"
     assert "name_words" not in client.post(
         "/search/v2", files={"goods_codes": (None, "G0502")}).json()
+
+
+def test_dropped_and_more_words_only_when_present(client):
+    """판정 전에 버린 낱말(dropped)·일곱째부터의 낱말(more_words)은 그런 낱말이 있을 때만 싣고, 후보
+    목록·전체 등급은 그 필드가 없을 때와 같다(2026-12-01, 한계 정리 U-11)."""
+    plain = engine.multi_search(name=NAME, goods_codes=CAFE, top_k=5).to_dict()["name_words"]
+    assert "dropped" not in plain and "more_words" not in plain
+    named = engine.multi_search(name=f"주식회사 {NAME} 코리아", goods_codes=CAFE, top_k=5).to_dict()
+    assert named["name_words"]["dropped"] == [{"word": "주식회사", "kind": "회사 형태"},
+                                              {"word": "코리아", "kind": "부가어"}]
+    assert [w["word"] for w in named["name_words"]["words"]] == ["더미상표", "1", "커피"]
+    SearchV2Response.model_validate(named)
+    long_name = "가람 나래 다솜 라온 마루 바다 사랑 아라"
+    data = engine.multi_search(name=long_name, top_k=5).to_dict()["name_words"]
+    assert data["more"] == 2 and [w["word"] for w in data["more_words"]] == ["사랑", "아라"]
+    assert data["more_generic"] == sum(1 for w in data["more_words"] if not w["distinctive"])
