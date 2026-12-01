@@ -21,6 +21,10 @@
       "suggested_name": null
     },
     "visual_status": "STRONG_MATCH",
+    "visual_status_mark": {
+      "id": "4020240111417",
+      "title": null
+    },
     "famous_floor": false
   },
   "famous": {
@@ -197,7 +201,7 @@
     }
   ],
   "meta": {
-    "model_version": "risk_model_v1.4.7",
+    "model_version": "risk_model_v1.4.12",
     "grade_precision": 0.7039,
     "thresholds": {
       "grade": {
@@ -221,7 +225,7 @@
         "x1": 0.98,
         "x2_text": 0.75,
         "x2_img": null,
-        "x3": 0.7707,
+        "x3": 0.8665,
         "x4": null
       },
       "figure": 0.9
@@ -234,7 +238,7 @@
       "goods": 0,
       "total": 20
     },
-    "elapsed_ms": 312
+    "elapsed_ms": 110
   },
   "dataset_info": {
     "총_상표수": 1469,

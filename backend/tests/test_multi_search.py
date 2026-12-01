@@ -235,12 +235,12 @@ def test_ocr_fallback_caveat(client, monkeypatch):
     assert ms.CAVEAT_OCR_FALLBACK.format(type="도형", ro="으로") in image_only["overall"]["caveats"]
 
 
-NEW_OPTIONAL_PATHS = frozenset({"overall.visual_status_mark", "overall.visual_status_mark.id",
-                                "overall.visual_status_mark.title", "name_words.goods_words"})
+NEW_OPTIONAL_PATHS = frozenset({"name_words.goods_words"})
 
 
 def _strip_new(paths: set) -> set:
-    """2026-11-30 의 선택 필드 둘을 뺀 키 경로 — §3 예시는 v1.4.7 응답이라 그 키가 없다."""
+    """업종을 고르지 않은 이름 질의에만 실리는 선택 필드(name_words.goods_words)를 뺀 키 경로 —
+    §3 예시(v1.4.12 응답, 2026-12-01)의 이름 질의는 모두 업종을 넣어 그 키가 없다."""
     return set(paths) - NEW_OPTIONAL_PATHS
 
 
@@ -250,22 +250,23 @@ def test_key_sets_match_contract_examples(client, ocr_on):
     # (계약 §2-8) — 업종을 넣은 질의와 견주고, 업종이 없으면 그 키만 없다
     name_result = engine.multi_search(name=NAME_Q, goods_codes=GOODS, top_k=4).to_dict()
     image_result = engine.multi_search(image=_image(), top_k=3).to_dict()
-    # 2026-11-30 의 선택 필드 둘(계약 §2-1 overall.visual_status_mark — 이미지 질의, §2-7
-    # name_words.goods_words — 업종 없는 이름 질의)은 §3 예시(v1.4.7 응답)에 없다 — 빼고 견준다
+    # 2026-11-30 의 선택 필드 둘 — 계약 §2-1 overall.visual_status_mark(이미지 질의)는 §3 이미지
+    # 예시(v1.4.12 응답)에도 있고, §2-7 name_words.goods_words(업종 없는 이름 질의)는 업종을 넣은
+    # 예시에 없어 업종 없는 질의와 견줄 때만 뺀다
     assert {"overall.visual_status_mark", "overall.visual_status_mark.id",
             "overall.visual_status_mark.title"} <= _key_paths(image_result)
     assert not any(path.startswith("overall.visual_status_mark")
                    for path in _key_paths(name_result))
     assert "name_words.goods_words" not in _key_paths(name_result)  # 업종을 넣은 질의에는 없음
     assert _key_paths(name_result) == _key_paths(text_example)
-    assert _strip_new(_key_paths(image_result)) == _key_paths(image_example)
+    assert _key_paths(image_result) == _key_paths(image_example)
     cross = {"cross_goods_more", "cross_goods_more.count", "cross_goods_more.candidates",
              "candidates.cross_goods", "candidates.cross_goods.differs",
              "candidates.cross_goods.grade_without_goods", "candidates.cross_goods.flagged"}
     assert cross <= _key_paths(text_example) and not cross & _key_paths(image_example)
     without_goods = engine.multi_search(name=NAME_Q, top_k=4).to_dict()
     assert _strip_new(_key_paths(without_goods)) == _key_paths(text_example) - cross
-    # 셋째 예시(유명 상표 일치, v1.4.7) — 일치가 없는 응답의 키에 일치 한 줄의 키와 후보의 브랜드
+    # 셋째 예시(유명 상표 일치) — 일치가 없는 응답의 키에 일치 한 줄의 키와 후보의 브랜드
     # 표시가 더해진다. 픽스처 DB 에는 그 브랜드의 표장이 없어 대표 로고·후보 표시의 키는 예시에만
     famous_result = engine.multi_search(name="스타벅스", goods_codes=GOODS, top_k=3).to_dict()
     only_with_marks = {"famous.matches.logos.id", "famous.matches.logos.image_url",
