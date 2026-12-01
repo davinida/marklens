@@ -14,9 +14,18 @@ from PIL import Image, UnidentifiedImageError
 
 from . import config
 
+# 받는 형식 — 허용 목록(MIME·PIL 형식 이름)을 그대로 보이지 않고 사용자 말로(견고성 점검 R-P2-6).
+# 중계와 같은 문장
+UNSUPPORTED_TYPE_DETAIL = "PNG, JPG, WEBP 이미지만 올릴 수 있어요."
 TOO_LARGE_DETAIL = (
     f"이미지가 너무 커요. 가로·세로 {config.MAX_IMAGE_DIM}픽셀 이하로 줄여서 올려 주세요."
 )
+# 사용자 말로 — 요청 본문·이름을 읽지 못함, 필드 수 상한, 엔진 준비 전(2026-12-01, 계약 v2
+# §5-1·§5-6·§5-8). 검색 중계(frontend/app/api/search/v2/route.ts)도 같은 문장을 쓴다
+UNREADABLE_REQUEST_DETAIL = "보낸 내용을 읽을 수 없어요. 다시 시도해 주세요."
+FIELD_LIMIT_DETAIL = "보낸 항목이 너무 많아요. 한 번에 1,000개까지 보낼 수 있어요."
+UNREADABLE_NAME_DETAIL = "상표 이름의 글자를 읽을 수 없어요. 다시 입력해 주세요."
+ENGINE_NOT_READY_DETAIL = "검색 준비가 아직 끝나지 않았어요. 잠시 뒤 다시 시도해 주세요."
 
 
 def validate_upload_size(raw_bytes: bytes) -> None:
@@ -39,15 +48,12 @@ def validate_upload_size(raw_bytes: bytes) -> None:
 def validate_content_type(upload: UploadFile) -> None:
     """Content-Type 1차 필터. 진위는 디코딩으로 확인하므로 여기는 가볍게."""
     ct = (upload.content_type or "").lower()
-    if ct and ct not in config.ALLOWED_IMAGE_MIME_TYPES:
-        # Content-Type 헤더가 명시되어 있지만 허용 목록에 없을 때만 차단.
-        # 헤더가 비어 있는 경우는 디코딩 검증으로 넘어가 결정.
+    if ct not in config.ALLOWED_IMAGE_MIME_TYPES:
+        # 허용 목록에 없거나 Content-Type 이 없으면 차단 — 없을 때도 415(2026-12-01, 중계와
+        # 같게 — 계약 v2 §5-8 G-8; 그 전에는 디코딩 검증으로 넘겼다)
         raise HTTPException(
             status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-            detail=(
-                f"지원하지 않는 Content-Type: {ct}. "
-                f"허용: {sorted(config.ALLOWED_IMAGE_MIME_TYPES)}"
-            ),
+            detail=UNSUPPORTED_TYPE_DETAIL,
         )
 
 
@@ -82,10 +88,7 @@ def validate_and_decode(raw_bytes: bytes) -> Image.Image:
         source.close()
         raise HTTPException(
             status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-            detail=(
-                f"지원하지 않는 이미지 형식: {fmt or '<unknown>'}. "
-                f"허용: {sorted(config.ALLOWED_PIL_FORMATS)}"
-            ),
+            detail=UNSUPPORTED_TYPE_DETAIL,
         )
 
     w, h = source.size

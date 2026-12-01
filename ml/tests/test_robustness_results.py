@@ -117,6 +117,11 @@ def test_clean_input_name_matches_the_shared_cases():
     assert data["format_code_points"] == [
         cp for cp in range(0x110000) if unicodedata.category(chr(cp)) == "Cf"]
     assert data["strip_code_points"] == [cp for cp in range(0x110000) if chr(cp).isspace()]
+    # 제어 문자(Cc)는 ANSI 시퀀스 뒤 탭·줄 바꿈은 공백, 나머지는 지움(2026-12-01 G-1)
+    # — 프런트와 같은 집합
+    assert data["control_code_points"] == [
+        cp for cp in range(0x110000) if unicodedata.category(chr(cp)) == "Cc"]
+    assert data["control_space_code_points"] == sorted(map(ord, pa._CONTROL_AS_SPACE))
 
 def test_case_width_and_spacing_variants_give_the_same_judgment(dist):
     """가드 — 대소문자·전각·앞뒤 공백·NFD 는 지금도 같은 판단(점검 2 의 같아야 하는 입력)."""

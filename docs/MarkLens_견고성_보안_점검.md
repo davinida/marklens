@@ -266,33 +266,33 @@ UI 평가 문서의 변수 이름. `.env` 계열 파일이 커밋된 적 없음,
 
 | ID | 항목 | 재현 → 실제 | 원인 위치 | 고치는 방향 | 담당·크기 |
 |---|---|---|---|---|---|
-| R-P2-1 | 이미지 중계가 잘못된 퍼센트 인코딩에 500 | `/api/images/%C0%AE%C0%AE/.env` → 500 text/plain(노출 없음) | `frontend/app/api/images/[...path]/route.ts`(경로 디코딩 예외) | 잡아서 400 | 현수님 S |
-| R-P2-2 | 한도 키 — 중계 뒤는 사이트 전체 공용, 프록시 헤더 신뢰 | 중계 경유: 한 사람이 10건 쓰면 다른 사람도 429. 백엔드 직접: X-Forwarded-For 위조로 우회 | `backend/src/core/ratelimit.py`(`get_remote_address`), 중계가 클라이언트 IP 를 안 넘김, nginx 는 `X-MarkLens-Client-IP` 를 믿음 | 설계대로(compose 주석·보안 가이드 8항) — 사용자별 한도는 nginx + TLS 앞단에만 있으니 nginx 없이 띄우는 시연에서는 한도를 올려 두고, 보안 가이드에 "nginx 필수" 확인 항목 추가 | 현수님 S |
-| R-P2-3 | 중계 POST 에 Origin 확인 없음 | 다른 Origin·Referer 없음 + 유효 토큰 → 200 | `frontend/app/api/search/v2/route.ts` | 1회용 Turnstile 토큰 + 사용자 정의 헤더가 CSRF 를 막지만, `Origin`/`Sec-Fetch-Site` 확인을 더해 이중으로 | 현수님 S |
-| R-P2-4 | 백엔드 API 문서가 운영에서도 켜짐 | 8000 `/docs`·`/redoc`·`/openapi.json` 200 | `backend/src/main.py` `FastAPI(...)` | 운영(`MARKLENS_ENVIRONMENT=production`)에서 `docs_url`·`redoc_url`·`openapi_url` 을 None. 백엔드는 내부망이라 바깥 노출은 없음 | 현수님 S |
-| R-P2-5 | CSP `script-src 'unsafe-inline'` | 중계 응답 헤더 | `frontend/next.config.ts` | Next 인라인 스크립트용 nonce 방식 | 현수님 M |
-| R-P2-6 | 필드 이름·영어가 섞인 오류 문구 | "image, name, goods_codes 중 하나는 있어야 합니다."(중계·API), "type_override는 문자·도형·결합 중 하나여야 해요.", "image는 한 번만 보낼 수 있어요.", 20000² 폭탄에 "이미지 헤더를 읽을 수 없습니다."(실제는 크기). API 직접: `top_k` 가 pydantic 영어 JSON, 415 가 MIME 목록, 405 "Method Not Allowed", JSON 본문에 "image, name, goods_codes 중…" | `backend/src/api/search.py`·`frontend/app/api/search/v2/route.ts`·`backend/src/core/validation.py` | 사용자 말로("로고·상표 이름·지정상품 중 하나는 넣어 주세요" 등). 화면은 버튼이 막혀 보통 안 보이지만 중계 응답 그대로라 — **고침(2026-12-01, `feat/ui-final`)**: 빈 입력 "로고·상표 이름·업종 중 하나는 넣어 주세요."(화면 용어 §4-11 에 맞춰 "업종")·유형 값 "유형은 문자·도형·결합 중 하나로 골라 주세요."(중계·API), 20000² "이미지가 너무 커요. 가로·세로 4096픽셀 이하로 줄여서 올려 주세요.", 검증 오류(`top_k` 등)·405 는 한국어 문장 하나 — 상태 코드·헤더 그대로(계약 v2 §5-1). 그대로 둔 것: "image는 한 번만 보낼 수 있어요"류·415 의 MIME 목록 | 현수님 S |
+| R-P2-1 | 이미지 중계가 잘못된 퍼센트 인코딩에 500 | `/api/images/%C0%AE%C0%AE/.env` → 500 text/plain(노출 없음) | `frontend/app/api/images/[...path]/route.ts`(경로 디코딩 예외) | 잡아서 400 — **고침(2026-12-01, `fix/robustness-p2`)**: Next 의 경로 해석이 라우트보다 먼저 실패해(운영 빌드에서 처리기에 닿지 않음) `frontend/proxy.ts` 에서 먼저 400 `이미지 경로가 올바르지 않아요.` | 현수님 S |
+| R-P2-2 | 한도 키 — 중계 뒤는 사이트 전체 공용, 프록시 헤더 신뢰 | 중계 경유: 한 사람이 10건 쓰면 다른 사람도 429. 백엔드 직접: X-Forwarded-For 위조로 우회 | `backend/src/core/ratelimit.py`(`get_remote_address`), 중계가 클라이언트 IP 를 안 넘김, nginx 는 `X-MarkLens-Client-IP` 를 믿음 | 설계대로(compose 주석·보안 가이드 8항) — 사용자별 한도는 nginx + TLS 앞단에만 있으니 nginx 없이 띄우는 시연에서는 한도를 올려 두고, 보안 가이드에 "nginx 필수" 확인 항목 추가 — **문서로 처리(2026-12-01, `fix/robustness-p2`)**: 코드는 그대로(설계대로). 공개배포 보안가이드 배포 전 게이트 9 "Nginx gateway 필수", README 빠른 실행에 nginx 없이 띄울 때 한도를 환경 변수로 올리는 법 | 현수님 S |
+| R-P2-3 | 중계 POST 에 Origin 확인 없음 | 다른 Origin·Referer 없음 + 유효 토큰 → 200 | `frontend/app/api/search/v2/route.ts` | 1회용 Turnstile 토큰 + 사용자 정의 헤더가 CSRF 를 막지만, `Origin`/`Sec-Fetch-Site` 확인을 더해 이중으로 — **고침(2026-12-01, `fix/robustness-p2`)**: 중계 POST 넷(검색·상표명 확인·발음·관념)에 `Sec-Fetch-Site: cross-site` 또는 `Origin` 이 요청의 `Host`·설정의 사이트 주소(`MARKLENS_TURNSTILE_EXPECTED_HOSTNAMES`)와 다르면 Turnstile 확인 전에 403, 두 헤더가 없으면 통과(`frontend/lib/server/origin.ts`) | 현수님 S |
+| R-P2-4 | 백엔드 API 문서가 운영에서도 켜짐 | 8000 `/docs`·`/redoc`·`/openapi.json` 200 | `backend/src/main.py` `FastAPI(...)` | 운영(`MARKLENS_ENVIRONMENT=production`)에서 `docs_url`·`redoc_url`·`openapi_url` 을 None. 백엔드는 내부망이라 바깥 노출은 없음 — **고침(2026-12-01, `fix/robustness-p2`)**: `api_docs_kwargs` — 운영에서 세 주소 404, 개발·시험 그대로 | 현수님 S |
+| R-P2-5 | CSP `script-src 'unsafe-inline'` | 중계 응답 헤더 | `frontend/next.config.ts` | Next 인라인 스크립트용 nonce 방식 — **고침(2026-12-01, `fix/robustness-p2`)**: `frontend/proxy.ts` 가 요청마다 nonce 를 만들어 `script-src 'self' 'nonce-…' https://challenges.cloudflare.com`(개발만 `'unsafe-eval'`), 페이지는 요청마다 그림. 운영 빌드에서 인라인 스크립트 셋 모두 nonce·CSP 위반 없음(바꾸기 전에도 있던 `eval` 하나 그대로)·Turnstile 시험 키 위젯 성공·첫 화면 픽셀이 바꾸기 전과 같음 | 현수님 M |
+| R-P2-6 | 필드 이름·영어가 섞인 오류 문구 | "image, name, goods_codes 중 하나는 있어야 합니다."(중계·API), "type_override는 문자·도형·결합 중 하나여야 해요.", "image는 한 번만 보낼 수 있어요.", 20000² 폭탄에 "이미지 헤더를 읽을 수 없습니다."(실제는 크기). API 직접: `top_k` 가 pydantic 영어 JSON, 415 가 MIME 목록, 405 "Method Not Allowed", JSON 본문에 "image, name, goods_codes 중…" | `backend/src/api/search.py`·`frontend/app/api/search/v2/route.ts`·`backend/src/core/validation.py` | 사용자 말로("로고·상표 이름·지정상품 중 하나는 넣어 주세요" 등). 화면은 버튼이 막혀 보통 안 보이지만 중계 응답 그대로라 — **고침(2026-12-01, `feat/ui-final`)**: 빈 입력 "로고·상표 이름·업종 중 하나는 넣어 주세요."(화면 용어 §4-11 에 맞춰 "업종")·유형 값 "유형은 문자·도형·결합 중 하나로 골라 주세요."(중계·API), 20000² "이미지가 너무 커요. 가로·세로 4096픽셀 이하로 줄여서 올려 주세요.", 검증 오류(`top_k` 등)·405 는 한국어 문장 하나 — 상태 코드·헤더 그대로(계약 v2 §5-1). 그대로 둔 것: "image는 한 번만 보낼 수 있어요"류·415 의 MIME 목록 — **남은 것도 고침(2026-12-01, `fix/robustness-p2`)**: 같은 필드를 두 번·글자 필드에 파일("로고는 한 번만 보낼 수 있어요."·"상표 이름은 글자로 보내 주세요." 등 — 중계·API 같은 문장), 415 는 허용 목록 대신 "PNG, JPG, WEBP 이미지만 올릴 수 있어요.", 없는 주소 404 "요청한 주소를 찾을 수 없어요.". **2차(2026-12-01)**: 다른 엔드포인트의 검증 오류도 필드 이름 대신 화면의 말, "multipart 폼을 읽을 수 없어요." → "보낸 내용을 읽을 수 없어요. 다시 시도해 주세요.", 엔진 준비 전 503 → "검색 준비가 아직 끝나지 않았어요. 잠시 뒤 다시 시도해 주세요."(남은 문구는 한계 정리 U-13) | 현수님 S |
 | R-P2-7 | 같은 로고도 여백·크기에 따라 등급 경계에서 바뀜 | 원본 위험 0.634, 절반 0.594(하한 0.5724 바로 위), 흰 여백 30% 검토 권장 0.551 — 1위는 같음 | CLIP 임베딩이 여백에 민감(`ml/src/preprocess.py`) | 균일한 여백 자동 자르기(전처리 계약 변경 — 색인과 같이), 또는 결과에 "여백을 잘라 다시" 안내 | 다빈 M |
 | R-P2-8 | 음절마다 띄운 이름 | "블 루 커 피" 주의 0.269(원본 검토 권장 0.53) | 토큰이 한 음절씩 갈림(식별력·X1) | 한 음절 토큰만 이어질 때 붙여서도 비교 — 드문 입력이라 낮음 | 다빈 S |
 | R-P2-9 | 모양이 같은 키릴 글자 | "STАRBUCKS"(키릴 А) 주의 0.293, 셋이면 1위 RR(원본 위험 0.726) | X1 `normalize_name` 이 라틴·한글 밖 글자를 지워 'st'·'rbucks' | 혼동 문자(유니코드 TR39 confusables)를 라틴으로 바꾸거나 "다른 문자 체계 글자가 섞여 있어요" 안내 | 다빈 M |
 | R-P2-10 | 깨진 PNG 를 반쪽으로 검색 | 절반에서 자른 PNG → 브라우저가 위 절반만 그림, 자르기 창 정상 진행, 버튼 켜짐(U11). 서버는 자른 WebP 만 받아 못 잡음(같은 파일을 API 로 보내면 400) | 이미지 고르기·`ImageCropDialog`(`frontend/components/ImageCropDialog.tsx`) | 원본을 먼저 `createImageBitmap`/디코드 검사, 실패면 "파일이 손상됐어요" — **고침(2026-12-01, `feat/ui-final`)**: `createImageBitmap` 으로 끝까지 디코드해 보고 실패면 "파일이 손상됐어요. 다른 파일을 골라 주세요."(Chromium 실측 — 반쯤 잘린 PNG·JPG·WEBP 모두 거절, `img.decode()` 는 통과; 계약 v2 §4-12) | 현수님 S |
 | R-P2-11 | 동시 다발 때 5초 넘는 응답 | 9.7MB 20건 동시 최대 10.3초, 이미지+이름 30건 동시 최대 8.7초, 긴 이름 4개씩 최대 5.8초. 서버는 안 멈춤 | 검색 동시 실행 상한 2(`SEARCH_MAX_CONCURRENCY`) | 운영 한도(nginx 사용자당 5r/m·사이트 120/min)로 보면 수용. 시연 때 동시 사용 주의, 필요하면 상한·작업자 수 조정 | 현수님 S |
 | R-P2-12 | 의존성 취약점(운영 경로 아님·고친 버전 있음) | npm 개발 13(높음 4), pip 6패키지 | `frontend/package-lock.json`·`constraints.txt` | vitest 4.1.12 등 갱신 PR, `certifi`·`opentelemetry-api`·`fsspec`·`msgpack` 을 `constraints.txt` 에 고친 버전으로 | 다빈·현수님 S |
-| R-P2-13 | 이미지 중계 응답이 공용 캐시 허용 | `/api/images/*` `Cache-Control: public, max-age=3600` | `frontend/app/api/images/[...path]/route.ts` | 운영은 이미지 비공개가 기본이라 영향 작음 — 공개로 바꿀 때 `private` 로 | 현수님 S |
+| R-P2-13 | 이미지 중계 응답이 공용 캐시 허용 | `/api/images/*` `Cache-Control: public, max-age=3600` | `frontend/app/api/images/[...path]/route.ts` | 운영은 이미지 비공개가 기본이라 영향 작음 — 공개로 바꿀 때 `private` 로 — **고침(2026-12-01, `fix/robustness-p2`)**: 공개 여부와 상관없이 `private, max-age=3600, stale-while-revalidate=86400` | 현수님 S |
 
 ## 4. 계약 공백(판정하지 않음 — 계약에 정할 것)
 
 | # | 입력 | 지금 동작 | 정할 것 |
 |---|---|---|---|
-| G-1 | 이름 속 서식 문자(U+200B 등)·제어 문자(NUL·ANSI)·양방향 문자(U+202E) | NFKC 만, 그대로 처리(200) | 지울지(R-P1-6) |
-| G-2 | 폭 없는 공백만인 이름 | 200 "후보 없음", 화면 버튼 켜짐 | "없는 이름"(400)으로 볼지 |
-| G-3 | 100자 세는 단위 | 정규화 전 코드 포인트 — NFD 40음절이 422 | 정규화 뒤 글자로 셀지 |
-| G-4 | 잘못된 UTF-8 바이트 이름 | 200(대체 문자) | 400 으로 거절할지 |
-| G-5 | `type_override` 빈 문자열·앞뒤 공백 | 422 | 없는 것으로 볼지 |
-| G-6 | 같은 `goods_codes` 필드 2천 개 | API 400 "multipart 폼을 읽을 수 없습니다."(Starlette 필드 1,000 상한) · 중계 200(중복 제거 뒤 1개 전달) | 필드 수 상한과 두 경로 일치 |
-| G-7 | 애니메이션 PNG·WebP | 첫 프레임으로 200 | 허용할지·안내할지 |
-| G-8 | 이미지 파트에 Content-Type 없음 | API 200 · 중계 415 | 두 경로 일치 |
-| G-9 | multipart 가 아닌 본문 | urlencoded 200(둘 다), JSON·text/plain 400(API 문구는 "image, name, goods_codes 중…") | multipart 만 받을지(415) |
+| G-1 | 이름 속 서식 문자(U+200B 등)·제어 문자(NUL·ANSI)·양방향 문자(U+202E) | NFKC 만, 그대로 처리(200) | 지울지(R-P1-6) — 2026-12-01 계약 v2 §5-8 에 정함. 제어 문자도 **2026-12-01 2차에서 고침**: ANSI 시퀀스 통째로·탭·줄 바꿈은 공백·나머지 제어 문자는 지움(API·중계 — `clean_input_name`·`cleanInputName`) |
+| G-2 | 폭 없는 공백만인 이름 | 200 "후보 없음", 화면 버튼 켜짐 | "없는 이름"(400)으로 볼지 — 2026-11-23 R-P1-6·B14 로 정함(계약 v2 §1-1·§5-8) |
+| G-3 | 100자 세는 단위 | 정규화 전 코드 포인트 — NFD 40음절이 422 | 정규화 뒤 글자로 셀지 — 2026-11-23 R-P1-6·B14 로 정함(계약 v2 §1-1·§5-8) |
+| G-4 | 잘못된 UTF-8 바이트 이름 | 200(대체 문자) | 400 으로 거절할지 — 2026-12-01 계약 v2 §5-8 에 정함. **2026-12-01 2차에서 고침**: 400 "상표 이름의 글자를 읽을 수 없어요. 다시 입력해 주세요."(API 는 multipart 글자 필드를 엄격히 읽고, 중계는 대체 문자로 — 대체 문자만인 이름도) |
+| G-5 | `type_override` 빈 문자열·앞뒤 공백 | 422 | 없는 것으로 볼지 — **2026-12-01 계약 v2 §5-8 에 지금 동작으로 정함**(동작 그대로) |
+| G-6 | 같은 `goods_codes` 필드 2천 개 | API 400 "multipart 폼을 읽을 수 없습니다."(Starlette 필드 1,000 상한) · 중계 200(중복 제거 뒤 1개 전달) | 필드 수 상한과 두 경로 일치 — 2026-12-01 계약 v2 §5-8 에 정함. **2026-12-01 2차에서 고침**: 글자 필드·파일 각각 1,000개 상한을 중계에도, 넘으면 둘 다 400 "보낸 항목이 너무 많아요. 한 번에 1,000개까지 보낼 수 있어요." |
+| G-7 | 애니메이션 PNG·WebP | 첫 프레임으로 200 | 허용할지·안내할지 — **2026-12-01 계약 v2 §5-8 에 지금 동작으로 정함**(동작 그대로) |
+| G-8 | 이미지 파트에 Content-Type 없음 | API 200 · 중계 415 | 두 경로 일치 — 2026-12-01 계약 v2 §5-8 에 정함. **2026-12-01 2차에서 고침**: API 도 415 |
+| G-9 | multipart 가 아닌 본문 | urlencoded 200(둘 다), JSON·text/plain 400(API 문구는 "image, name, goods_codes 중…") | multipart 만 받을지(415) — 2026-12-01 계약 v2 §5-8 에 정함. **2026-12-01 2차에서 고침**: 폼이 아닌 본문·읽지 못한 multipart 는 둘 다 400 "보낸 내용을 읽을 수 없어요. 다시 시도해 주세요." |
 | G-10 | 오류 응답에 실을 내부 원인 | §5-6 이 `ModelNotReadyError` 원인 목록을 `detail` 로 | 고정 문구로(R-P1-3) — 2026-11-23 계약 v2 §5-6·§5-7 에 정함 |
 | G-11 | `/health` 가 알릴 범위 | 엔진(색인·CLIP)만 | 검색 가능 여부(계수 JSON)까지(R-P1-2) — 2026-11-23 계약 v2 §5-6·§5-7 에 정함 |
 | G-12 | 이름 + 이미지에서 이미지 단독 판단 | 자동 유형은 이름 있는 판단만(§2-4 5·6항) — 2026-11-23 v1.4.2 부터 이미지만 판단과 견줌(§2-4 6항) | R-P0-1 |

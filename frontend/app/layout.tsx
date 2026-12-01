@@ -3,6 +3,10 @@ import type { Metadata } from "next";
 import "./fonts/pretendard/pretendard-subset.css";
 import "./globals.css";
 
+// 콘텐츠 보안 정책의 nonce 는 요청마다 다르다 — Next 가 인라인 스크립트에 nonce 를 붙이려면 페이지를 요청마다
+// 그려야 한다(proxy.ts·lib/csp.ts, 견고성 점검 R-P2-5)
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   title: "MarkLens — 상표 시각 유사도 비교",
   description:

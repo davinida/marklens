@@ -12,6 +12,7 @@ import {
   verifyTurnstile,
 } from "@/lib/server/turnstile";
 import { getRequestId } from "@/lib/server/request-id";
+import { crossSiteRejection } from "@/lib/server/origin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -44,6 +45,9 @@ async function callBackend(
 
 export async function POST(request: Request): Promise<Response> {
   const requestId = getRequestId(request.headers);
+  // 다른 사이트의 브라우저 요청은 Turnstile 확인 전에 막는다(견고성 점검 R-P2-3)
+  const crossSite = crossSiteRejection(request, requestId);
+  if (crossSite) return crossSite;
   let input: z.infer<typeof BodySchema>;
   try {
     input = BodySchema.parse(await request.json());

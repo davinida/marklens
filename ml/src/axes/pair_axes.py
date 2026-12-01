@@ -51,16 +51,26 @@ __all__ = ["RemovedToken", "PairAxes", "clean_input_name", "clean_name", "comput
            "normalize_codes"]
 
 _SPACES = re.compile(r"\s+")
+# 이름 속 제어 문자(유니코드 Cc — U+0000–U+001F·U+007F–U+009F, 2026-12-01 견고성 점검
+# G-1): 터미널 색 같은 ANSI 제어 시퀀스(ESC [ 매개 0x30–0x3F* 중간 0x20–0x2F* 끝 글자
+# 0x40–0x7E)는 통째로 지우고, 탭·줄 바꿈(U+0009–U+000D·U+0085)은 공백으로, 나머지 제어
+# 문자는 지운다. 코드 포인트로 적는다(프런트 markName.ts 와 같은 집합)
+_ANSI_CSI = re.compile(re.escape(chr(0x1B)) + r"\[[0-?]*[ -/]*[@-~]")
+_CONTROL_AS_SPACE = frozenset(map(chr, (*range(0x09, 0x0E), 0x85)))
 
 
 def clean_input_name(name: object) -> str:
     """입력 상표명의 공통 정리 — 보이지 않는 서식 문자(유니코드 Cf: 폭 없는 공백·폭 없는 (비)결합자·
-    낱말 결합자·BOM·부드러운 붙임표·양방향 제어 문자 등)를 지우고 NFC 로 맞춘 뒤 앞뒤 공백을 뗀다
-    (계약 v2 §1 `name`, 견고성 점검 R-P1-6). API(검색·상표명 확인·발음·관념)와 엔진(clean_name)이
-    같이 쓴다. 호환 문자·대소문자는 바꾸지 않는다 — 상표명 확인은 이 결과를 KIPRIS 에 그대로
-    묻는다."""
+    낱말 결합자·BOM·부드러운 붙임표·양방향 제어 문자 등)를 지우고, 제어 문자(Cc)는 ANSI 제어
+    시퀀스를 통째로 지운 뒤 탭·줄 바꿈은 공백으로·나머지는 지우고(2026-12-01 G-1), NFC 로 맞춘
+    뒤 앞뒤 공백을 뗀다(계약 v2 §1 `name`, 견고성 점검 R-P1-6). API(검색·상표명 확인·발음·관념)와
+    엔진(clean_name)이 같이 쓴다. 호환 문자·대소문자는 바꾸지 않는다 — 상표명 확인은 이 결과를
+    KIPRIS 에 그대로 묻는다."""
     text = "" if name is None else str(name)
     text = "".join(ch for ch in text if unicodedata.category(ch) != "Cf")
+    text = _ANSI_CSI.sub("", text)
+    text = "".join(" " if ch in _CONTROL_AS_SPACE else ch for ch in text
+                   if ch in _CONTROL_AS_SPACE or unicodedata.category(ch) != "Cc")
     return unicodedata.normalize("NFC", text).strip()
 
 

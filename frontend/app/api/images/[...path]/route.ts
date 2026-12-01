@@ -45,7 +45,8 @@ export async function GET(
 
     const headers = headersWithRequestId(requestId, {
       "cache-control": upstream.ok
-        ? "public, max-age=3600, stale-while-revalidate=86400"
+        ? // 등록상표 이미지는 이 브라우저만 저장한다 — 공용 캐시(프록시·CDN)는 저장하지 않는다(견고성 점검 R-P2-13)
+          "private, max-age=3600, stale-while-revalidate=86400"
         : "no-store",
       "content-type": contentType || "application/octet-stream",
       "x-content-type-options": "nosniff",

@@ -15,7 +15,13 @@ from PIL import Image
 
 from backend.src.api import search
 from backend.src.core import config, validation
-from backend.src.main import app, validation_detail
+from backend.src.main import (
+    NOT_FOUND_DETAIL,
+    VALUE_FORMAT_DETAIL,
+    api_docs_kwargs,
+    app,
+    validation_detail,
+)
 
 
 @pytest.fixture(scope="module")
@@ -60,26 +66,50 @@ def test_top_k_errors_are_one_korean_sentence(client, query):
     assert response.json()["detail"] == search.TOP_K_DETAIL
 
 
-def test_other_validation_errors_are_korean_sentences(client):
-    goods = client.get("/goods/search", params={"q": "커피", "limit": 0})
-    assert (goods.status_code, goods.json()["detail"]) == (422, "limit는 1 이상이어야 해요.")
-    phonetic = client.post("/phonetic-search", json={"name": "x", "top_k": 0})
-    assert phonetic.status_code == 422
-    assert phonetic.json()["detail"] == "top_k는 1 이상이어야 해요."
-    broken = client.post("/phonetic-search", content=b"{",
-                         headers={"content-type": "application/json"})
-    assert broken.status_code == 422
-    assert broken.json()["detail"] == "요청 본문이 JSON 형식에 맞지 않아요."
+GOODS = "/goods/search"
+
+
+@pytest.mark.parametrize(("method", "path", "kwargs", "detail"), [
+    ("get", GOODS, {"params": {"q": "커피", "limit": 0}}, "결과 개수는 1 이상이어야 해요."),
+    ("get", GOODS, {"params": {"q": "커피", "offset": -1}}, "시작 위치는 0 이상이어야 해요."),
+    ("get", GOODS, {"params": {"nice_class": 46}}, "류 번호는 45 이하여야 해요."),
+    ("get", GOODS, {"params": {"q": "가" * 51}}, "상품 검색어는 50자 이하여야 해요."),
+    ("get", GOODS, {"params": {"q": "커피", "limit": "x"}}, "결과 개수는 숫자로 넣어 주세요."),
+    ("post", "/phonetic-search", {"json": {"name": "x", "top_k": 0}},
+     "결과 개수는 1 이상이어야 해요."),
+    ("post", "/semantic-search", {"json": {"name": "x", "top_k": 6}},
+     "결과 개수는 5 이하여야 해요."),
+    ("post", "/phonetic-search", {"json": {"name": ""}}, "상표 이름은 1자 이상이어야 해요."),
+    ("post", "/name-check", {"json": {}}, "상표 이름은 꼭 넣어 주세요."),
+    ("post", "/name-check", {"json": {"name": 3}}, "상표 이름은 글자로 보내 주세요."),
+    ("post", "/phonetic-search", {"content": b"{", "headers": {"content-type": "application/json"}},
+     validation.UNREADABLE_REQUEST_DETAIL),
+    ("post", "/phonetic-search", {"json": [1]}, validation.UNREADABLE_REQUEST_DETAIL),
+])
+def test_other_validation_errors_use_screen_words(client, method, path, kwargs, detail):
+    """다른 엔드포인트의 검증 오류도 필드 이름 대신 화면의 말(2026-12-01) — 상태 코드 422 그대로."""
+    response = getattr(client, method)(path, **kwargs)
+    assert (response.status_code, response.json()["detail"]) == (422, detail)
+    for field in ("limit", "offset", "nice_class", "top_k", "name", "JSON", "q는"):
+        assert field not in detail
 
 
 def test_validation_detail_rules():
     assert validation_detail("/x", [{"type": "missing", "loc": ("body", "name")}]) == \
-        "name는 꼭 넣어야 해요."
+        "상표 이름은 꼭 넣어 주세요."
     assert validation_detail("/x", [{"type": "string_too_long", "loc": ("body", "name"),
-                                     "ctx": {"max_length": 100}}]) == "name는 100자 이하여야 해요."
+                                     "ctx": {"max_length": 100}}]) == \
+        "상표 이름은 100자 이하여야 해요."
     assert validation_detail("/x", [{"type": "weird", "loc": ("query", "q")}]) == \
-        "q는 형식이 맞지 않아요."
-    assert validation_detail("/x", []) == "요청 내용이 형식에 맞지 않아요(형식이 맞지 않아요)."
+        "상품 검색어는 형식에 맞지 않아요."
+    # 화면의 말이 없는 필드는 이름을 말하지 않는다
+    assert validation_detail("/x", [{"type": "int_parsing", "loc": ("query", "page")}]) == \
+        VALUE_FORMAT_DETAIL
+    assert validation_detail("/x", [{"type": "extra_forbidden", "loc": ("body", "foo")}]) == \
+        VALUE_FORMAT_DETAIL
+    assert validation_detail("/x", []) == VALUE_FORMAT_DETAIL
+    assert validation_detail("/x", [{"type": "missing", "loc": ("body",)}]) == \
+        validation.UNREADABLE_REQUEST_DETAIL
 
 
 def test_method_not_allowed_keeps_status_and_allow_header(client):
@@ -90,6 +120,204 @@ def test_method_not_allowed_keeps_status_and_allow_header(client):
         "이 주소에는 GET 요청을 보낼 수 없어요. POST 요청만 받아요.")
 
 
-def test_other_http_errors_are_unchanged(client):
+def test_unknown_path_is_a_korean_404(client):
+    """없는 주소의 기본 문구(Not Found)만 바꾼다 — 상태 코드 그대로(2026-12-01)."""
     response = client.get("/no-such-path")
-    assert (response.status_code, response.json()) == (404, {"detail": "Not Found"})
+    assert (response.status_code, response.json()) == (404, {"detail": NOT_FOUND_DETAIL})
+
+
+# ---- 2026-12-01 fix/robustness-p2 — 남은 필드 이름·MIME 목록(R-P2-6), 운영의 API 문서(R-P2-4)
+
+
+def _form(*fields):
+    return [(name, (None, value)) for name, value in fields]
+
+
+@pytest.mark.parametrize(("files", "status", "detail"), [
+    (_form(("name", "a"), ("name", "b")), 422, "상표 이름은 한 번만 보낼 수 있어요."),
+    (_form(("name", "a"), ("type_override", "도형"), ("type_override", "문자")), 422,
+     "유형은 한 번만 보낼 수 있어요."),
+    ([("name", ("a.txt", b"x", "text/plain"))], 422, "상표 이름은 글자로 보내 주세요."),
+    ([("goods_codes", ("a.txt", b"x", "text/plain"))], 422, "유사군 코드는 글자로 보내 주세요."),
+    (_form(("image", "not-a-file")), 415, search.IMAGE_NOT_FILE_DETAIL),
+    (_form(("name", "가" * 101)), 422, search.NAME_TOO_LONG_DETAIL),
+    (_form(("goods_codes", "G123")), 422, search.GOODS_CODES_DETAIL),
+])
+def test_field_messages_use_screen_words(client, files, status, detail):
+    response = client.post("/search/v2", files=files)
+    assert (response.status_code, response.json()["detail"]) == (status, detail)
+    for field in ("image", "name", "type_override", "goods_codes"):
+        assert field not in detail
+
+
+def test_duplicate_image_says_logo(client):
+    png = io.BytesIO()
+    Image.new("RGB", (64, 64), "red").save(png, "PNG")
+    files = [("image", ("a.png", png.getvalue(), "image/png")),
+             ("image", ("b.png", png.getvalue(), "image/png"))]
+    response = client.post("/search/v2", files=files)
+    assert response.status_code == 422
+    assert response.json()["detail"] == "로고는 한 번만 보낼 수 있어요."
+
+
+def test_unsupported_image_type_does_not_list_mime_types(client):
+    gif = io.BytesIO()
+    Image.new("RGB", (64, 64), "blue").save(gif, "GIF")
+    for content_type in ("image/gif", "image/png"):  # 헤더로 거절·내용(형식)으로 거절
+        files = {"image": ("a.gif", gif.getvalue(), content_type)}
+        response = client.post("/search/v2", files=files)
+        assert response.status_code == 415
+        assert response.json()["detail"] == validation.UNSUPPORTED_TYPE_DETAIL
+        assert "image/" not in response.json()["detail"] and "허용" not in response.json()["detail"]
+
+
+def test_api_docs_are_off_in_production():
+    from fastapi import FastAPI
+
+    assert api_docs_kwargs("production") == {"docs_url": None, "redoc_url": None,
+                                             "openapi_url": None}
+    with TestClient(FastAPI(**api_docs_kwargs("production"))) as production:
+        for path in ("/docs", "/redoc", "/openapi.json"):
+            assert production.get(path).status_code == 404
+    with TestClient(FastAPI(**api_docs_kwargs("development"))) as development:
+        for path in ("/docs", "/redoc", "/openapi.json"):
+            assert development.get(path).status_code == 200
+    assert api_docs_kwargs("test") == {}
+
+
+# ---- 2026-12-01 fix/robustness-p2 2차 — 계약 공백의 위험해 보인 곳(G-1·G-4·G-6·G-8·G-9)·남은 문구
+
+
+BOUNDARY = "marklens-test-boundary"
+
+
+def _raw_multipart(*parts: tuple[str, bytes, str | None, str | None]) -> tuple[bytes, dict]:
+    """(필드, 바이트, 파일 이름, Content-Type) — 바이트를 그대로 싣는다(잘못된 UTF-8·
+    Content-Type 없음)."""
+    body = b""
+    for field, data, filename, content_type in parts:
+        disposition = f'form-data; name="{field}"'
+        if filename is not None:
+            disposition += f'; filename="{filename}"'
+        body += f"--{BOUNDARY}\r\nContent-Disposition: {disposition}\r\n".encode()
+        if content_type is not None:
+            body += f"Content-Type: {content_type}\r\n".encode()
+        body += b"\r\n" + data + b"\r\n"
+    body += f"--{BOUNDARY}--\r\n".encode()
+    return body, {"content-type": f"multipart/form-data; boundary={BOUNDARY}"}
+
+
+def _search_names(client, name_field: bytes) -> tuple[int, dict]:
+    body, headers = _raw_multipart(("name", name_field, None, None))
+    response = client.post("/search/v2", content=body, headers=headers)
+    return response.status_code, response.json()
+
+
+def _candidates(payload: dict) -> list:
+    return [(c.get("application_number"), c.get("grade"), c.get("risk"))
+            for c in payload.get("candidates", [])]
+
+
+def test_control_characters_in_the_name_are_cleaned_like_the_relay(client):
+    """G-1: ANSI 제어 시퀀스는 통째로, 탭·줄 바꿈은 공백, 나머지 제어 문자는 지운 뒤 — 같은 결과."""
+    esc = chr(0x1B)
+    status, plain = _search_names(client, "블루 커피".encode())
+    assert status == 200
+    for dirty in (f"{esc}[31m블루 커피{esc}[0m", "블루\t커피", "블루\n커피", f"블{chr(0)}루 커피",
+                  f"블루 {chr(0x7F)}커피"):
+        status, payload = _search_names(client, dirty.encode())
+        assert status == 200, dirty
+        assert _candidates(payload) == _candidates(plain), repr(dirty)
+
+
+@pytest.mark.parametrize("raw", [
+    b"\xff\xfe\xfd",                      # 잘못된 UTF-8 만
+    "블루".encode() + b"\xc3",             # 끝이 잘린 UTF-8
+    chr(0xFFFD).encode(),                   # 대체 문자만(브라우저가 바꿔 읽은 것)
+    ("블루" + chr(0xFFFD) + "커피").encode(),  # 대체 문자가 든 이름
+])
+def test_unreadable_name_is_a_400(client, raw):
+    """G-4: 이름을 UTF-8 로 엄격히 읽고 실패하면(대체 문자가 들어 있어도) 400 — 중계와 같은 문장."""
+    status, payload = _search_names(client, raw)
+    assert (status, payload["detail"]) == (400, validation.UNREADABLE_NAME_DETAIL)
+
+
+def test_readable_latin_and_korean_names_are_not_rejected(client):
+    """엄격히 읽어도 올바른 UTF-8 (é·한글·이모지)은 그대로 받는다."""
+    for name in ("café", "블루커피", "😀 coffee"):
+        status, _ = _search_names(client, name.encode())
+        assert status == 200, name
+
+
+def test_invalid_percent_encoding_in_an_urlencoded_name_is_a_400(client):
+    response = client.post("/search/v2", content=b"name=%FF%FE",
+                           headers={"content-type": "application/x-www-form-urlencoded"})
+    assert (response.status_code, response.json()["detail"]) == (
+        400, validation.UNREADABLE_NAME_DETAIL)
+
+
+def test_unreadable_goods_codes_still_get_the_goods_message(client):
+    """읽지 못한 글자 400 은 이름에만 — 다른 글자 필드는 원래 검사(유사군 코드 형식 422)."""
+    body, headers = _raw_multipart(("goods_codes", b"G\xff", None, None))
+    response = client.post("/search/v2", content=body, headers=headers)
+    assert (response.status_code, response.json()["detail"]) == (422, search.GOODS_CODES_DETAIL)
+
+
+@pytest.mark.parametrize("count,status", [(1000, 200), (1001, 400)])
+def test_field_limit_is_1000_on_multipart_and_urlencoded(client, count, status):
+    """G-6: 글자 필드 1,000개까지 — 넘으면 400 사용자 문장(중계와 같은 상한·문장)."""
+    multipart = client.post("/search/v2", files=_form(*[("goods_codes", "G0101")] * count))
+    body = "&".join(["goods_codes=G0101"] * count).encode()
+    urlencoded = client.post("/search/v2", content=body,
+                             headers={"content-type": "application/x-www-form-urlencoded"})
+    for response in (multipart, urlencoded):
+        assert response.status_code == status
+        if status == 400:
+            assert response.json()["detail"] == validation.FIELD_LIMIT_DETAIL
+
+
+def test_image_without_content_type_is_a_415(client):
+    """G-8: 이미지 파트에 Content-Type 이 없으면 415 — 중계와 같다(그 전에는 내용으로 판정해
+    200)."""
+    png = io.BytesIO()
+    Image.new("RGB", (64, 64), "red").save(png, "PNG")
+    body, headers = _raw_multipart(("image", png.getvalue(), "a.png", None))
+    response = client.post("/search/v2", content=body, headers=headers)
+    assert (response.status_code, response.json()["detail"]) == (
+        415, validation.UNSUPPORTED_TYPE_DETAIL)
+
+
+@pytest.mark.parametrize("content,headers", [
+    ('{"name": "블루커피"}'.encode(), {"content-type": "application/json"}),
+    ("name=블루커피".encode(), {"content-type": "text/plain"}),
+    (b"", {}),
+    (b"--x--", {"content-type": "multipart/form-data"}),  # 경계(boundary) 없음
+])
+def test_a_body_that_is_not_a_form_gets_the_relay_sentence(client, content, headers):
+    """G-9: multipart·urlencoded 가 아닌 본문(Content-Type 없음 포함)과 읽지 못한 multipart 는 400 —
+    중계와 같은 문장(그 전 API 는 빈 입력 문장·`multipart 폼을 읽을 수 없어요.`)."""
+    response = client.post("/search/v2", content=content, headers=headers)
+    assert (response.status_code, response.json()["detail"]) == (
+        400, validation.UNREADABLE_REQUEST_DETAIL)
+
+
+@pytest.mark.parametrize(("method", "path", "kwargs"), [
+    ("post", "/search/v2", {"data": {"name": "블루커피"}}),
+    ("post", "/phonetic-search", {"json": {"name": "블루커피"}}),
+    ("post", "/semantic-search", {"json": {"name": "블루커피"}}),
+])
+def test_engine_not_ready_says_plain_words(client, monkeypatch, method, path, kwargs):
+    """503 의 엔진 준비 전 문장 — 검색·발음·뜻이 같은 문장, 상태 코드 그대로(2026-12-01)."""
+    from backend.src.core import engine
+
+    monkeypatch.setattr(engine.state, "ready", False)
+    response = getattr(client, method)(path, **kwargs)
+    assert (response.status_code, response.json()["detail"]) == (
+        503, validation.ENGINE_NOT_READY_DETAIL)
+    assert "Engine" not in response.json()["detail"] and "초기화" not in response.json()["detail"]
+
+
+def test_goods_search_without_query_or_class_uses_screen_words(client):
+    response = client.get("/goods/search")
+    assert response.status_code == 422
+    assert response.json()["detail"] == "상품 검색어(1~50자)나 류 번호(1~45) 중 하나는 넣어 주세요."

@@ -65,7 +65,8 @@ def goods_search(
     if not query and nice_class is None:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="상품명 검색어(q, 1~50자) 또는 류 번호(nice_class, 1~45) 중 하나는 필요해요.",
+            # 필드 이름 대신 화면의 말(계약 v2 §4-11, 2026-12-01)
+            detail="상품 검색어(1~50자)나 류 번호(1~45) 중 하나는 넣어 주세요.",
         )
     try:
         if query:

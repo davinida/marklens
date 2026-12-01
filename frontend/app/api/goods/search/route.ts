@@ -46,7 +46,8 @@ export async function GET(request: Request): Promise<Response> {
   if (!parsed.success) {
     return jsonError(
       422,
-      "상품명 검색어(1~50자) 또는 류 번호(nice_class 1~45)가 필요해요. (limit 1~50, offset 0 이상)",
+      // 필드 이름 대신 화면의 말(계약 v2 §4-11, 2026-12-01)
+      "상품 검색어(1~50자)나 류 번호(1~45)를 넣어 주세요. 결과 개수는 1~50개, 시작 위치는 0 이상이어야 해요.",
       requestId,
     );
   }

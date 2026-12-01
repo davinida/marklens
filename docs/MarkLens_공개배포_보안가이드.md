@@ -38,6 +38,11 @@ window에서만 실행합니다.
 7. 외부 TLS 종료, 백업, 로그 보존·삭제 정책과 장애 연락처를 정합니다.
 8. TLS edge가 외부의 `X-MarkLens-Client-IP`를 제거하고 검증한 원격 IP로 다시
    설정하며, gateway에는 그 edge만 접속할 수 있도록 방화벽을 제한합니다.
+9. **Nginx gateway 필수**(2026-12-01, 견고성 점검 R-P2-2): 공개 주소는 반드시 Nginx gateway 를 거칩니다. 사용자별 한도
+   (검색 5/분·명칭 확인 2/분)는 gateway 에만 있습니다 — Next BFF 가 모든 사용자의 요청을 자기 주소로 백엔드에 보내므로
+   백엔드의 한도(slowapi, IP 기준)는 사이트 전체가 같이 쓰는 상한일 뿐이고, 백엔드에 직접 붙으면 `X-Forwarded-For` 를
+   꾸며 그 상한도 피할 수 있습니다. Next.js(3000)·FastAPI(8000)를 바깥에 직접 열지 않았는지, gateway 의 `limit_req`
+   가 켜졌는지 확인합니다. Nginx 없이 띄우는 시연에서는 한도를 환경 변수로 올려 둡니다(README 빠른 실행).
 
 KIPRIS Plus의 공개 저작권 정책은 콘텐츠 이용과 출처 표시 조건을 별도로 두고
 있습니다. 확인 전에는 `MARKLENS_PUBLIC_RESULT_IMAGES=false`를 유지합니다.
@@ -121,9 +126,15 @@ Cloudflare, load balancer 또는 별도 ingress에서 TLS를 종료하고, gatew
   전달한 사용자 IP 기준. 초과 응답은 JSON `429`와 `Retry-After`
 - Gateway: 검색 본문 11 MiB, 명칭 본문 32 KiB, 연결·본문·upstream timeout
 - BFF: Turnstile server-side Siteverify, action `marklens`, hostname 일치
+- BFF: POST 중계의 출처 확인 — `Sec-Fetch-Site: cross-site` 이거나 `Origin` 이 요청의 `Host` 와 다른 출처이고
+  `MARKLENS_TURNSTILE_EXPECTED_HOSTNAMES` 의 호스트도 아니면 403, 두 헤더가 모두 없는 요청은 통과(2026-12-01, R-P2-3)
+- BFF: 콘텐츠 보안 정책은 요청마다 만든 nonce 로 인라인 스크립트를 허용(`frontend/proxy.ts`·`lib/csp.ts` — 그 전
+  `script-src 'unsafe-inline'`, 2026-12-01, R-P2-5). 그래서 페이지는 요청마다 그린다(정적 미리 그리기 없음)
 - Backend: 검색 동시 실행 2개, 내부 API 키, BFF 전체에 적용되는 aggregate ceiling
 - Upload: `MAX+1` 바이트 읽기, 헤더 치수·총 픽셀 선검사, decompression bomb 차단
-- Images: path segment 검증, 현재 인덱스 키 allowlist, 내부 API 키
+- Images: path segment 검증, 현재 인덱스 키 allowlist, 내부 API 키. 중계는 잘못된 퍼센트 인코딩을 400 으로(R-P2-1),
+  응답은 `Cache-Control: private`(공용 캐시에 저장하지 않음, R-P2-13) — 2026-12-01
+- Backend: 운영(`MARKLENS_ENVIRONMENT=production`)에서 `/docs`·`/redoc`·`/openapi.json` 끔(R-P2-4, 2026-12-01)
 
 Turnstile 토큰은 1회용이며 짧은 수명을 가집니다. 검증 실패 후 같은 토큰을 재사용하지
 말고 위젯을 reset합니다. 개발 bypass는 `NODE_ENV=production`에서 작동하지 않습니다.

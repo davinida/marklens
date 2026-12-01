@@ -13,6 +13,9 @@ import { expect, test, type Page } from "@playwright/test";
 
 const OUT = process.env.A11Y_OUT ? path.resolve(process.env.A11Y_OUT) : null;
 const AXE_SOURCE = require.resolve("axe-core/axe.min.js");
+// axe 는 page.evaluate 로 넣는다 — 페이지의 콘텐츠 보안 정책은 요청마다 nonce 를 요구해(견고성 점검 R-P2-5)
+// addScriptTag 의 인라인 스크립트는 막히지만, 시험 도구가 넣는 평가는 페이지 정책을 받지 않는다(앱의 정책은 그대로 둔다)
+const AXE_SCRIPT = fs.readFileSync(AXE_SOURCE, "utf-8");
 const FIXTURES = path.join(__dirname, "..", "test", "fixtures");
 const fixture = (name: string) =>
   JSON.parse(fs.readFileSync(path.join(FIXTURES, `search-v2-${name}.json`), "utf-8"));
@@ -543,7 +546,7 @@ const STATES: State[] = [
 type Violation = { id: string; impact: string | null; help: string; nodes: string[]; detail: string[] };
 
 async function runAxe(page: Page): Promise<Violation[]> {
-  await page.addScriptTag({ path: AXE_SOURCE });
+  await page.evaluate(AXE_SCRIPT);
   return page.evaluate(async () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- axe 는 주입한 전역
     const axe = (window as any).axe;
