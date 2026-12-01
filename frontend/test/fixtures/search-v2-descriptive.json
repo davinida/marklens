@@ -62,7 +62,7 @@
         "x1": 0.4667,
         "x2_text": 0.1818,
         "x2_img": null,
-        "x3": 0.0,
+        "x3": 0.5996,
         "x4": 0.75
       },
       "risk": {
@@ -131,7 +131,7 @@
         "x1": 0.6207,
         "x2_text": 0.3333,
         "x2_img": null,
-        "x3": 0.0717,
+        "x3": 0.4469,
         "x4": 0.25
       },
       "risk": {
@@ -189,7 +189,7 @@
         "x1": 0.4667,
         "x2_text": 0.0,
         "x2_img": null,
-        "x3": 0.0,
+        "x3": 0.354,
         "x4": 0.75
       },
       "risk": {
@@ -250,7 +250,7 @@
     "candidates": []
   },
   "meta": {
-    "model_version": "risk_model_v1.4.7",
+    "model_version": "risk_model_v1.4.12",
     "grade_precision": 0.7039,
     "thresholds": {
       "grade": {
@@ -274,7 +274,7 @@
         "x1": 0.98,
         "x2_text": 0.75,
         "x2_img": null,
-        "x3": 0.7707,
+        "x3": 0.8665,
         "x4": null
       },
       "figure": 0.9
@@ -283,11 +283,11 @@
       "image": 0,
       "phonetic": 20,
       "spelling": 20,
-      "semantic": 5,
+      "semantic": 0,
       "goods": 20,
       "total": 55
     },
-    "elapsed_ms": 409
+    "elapsed_ms": 257
   },
   "dataset_info": {
     "총_상표수": 1469,

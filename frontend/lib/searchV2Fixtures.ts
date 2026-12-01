@@ -1,8 +1,10 @@
 import type { SearchV2Response } from "@/lib/contracts";
 
 /**
- * API 계약 v2 §3 의 실측 예시 JSON 그대로(2026-10-25). 백엔드 스텁·프론트 Vitest 픽스처 공용 —
- * 숫자를 바꾸지 말 것(§3 말미 검산식이 이 값으로 맞춰져 있다). 계약이 바뀌면 문서와 함께 갱신한다.
+ * 2026-10-25 의 API 계약 v2 §3 예시를 옮겨 온 화면 시험용 픽스처(`meta.model_version` 칸은 v1.4 서비스
+ * 반영 때 "risk_model_v1.4" 로 고침). 지금 계약 §3 예시(v1.4.12 실제 응답 —
+ * frontend/test/fixtures/search-v2-*.json)와 값이 다르다. ResultViewV2·ResultExtras 시험이 화면 동작을 보려고
+ * 쓰며 시험이 이 값에 맞춰져 있으니 값은 바꾸지 말 것.
  */
 
 // §3-1. 문자상표 — 이름 "블루커피" + 카페 세트, 이미지 없음

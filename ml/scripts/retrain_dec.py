@@ -1864,6 +1864,93 @@ def command_judge2(args) -> int:
     return 0
 
 
+# ---- 보고용 — v1.4.12 의 3차 전체 AUC(고르지 않음, 서비스 불변) ---------------------------------
+
+AUC3_ROUNDS = 2000
+AUC3_SEED = 0
+
+
+def split_keys() -> dict[tuple[str, str], str]:
+    """3차 행 → 나누기의 열쇠(trials_round3.split_key — family, 없으면 심판번호)."""
+    from backend.scripts import trials_round3 as r3
+
+    return {(row["심판번호"], row.get("상표B_번호") or ""): r3.split_key(row)
+            for row in read_csv(LABELS) if (row.get("round") or "") == "3"}
+
+
+def cluster_auc(prob, y, groups, *, rounds: int, seed: int) -> dict:
+    """가중 없는 AUC 와 사건 단위(열쇠 묶음) 복원추출 퍼센타일 95% 구간 — 한 클래스만 뽑힌
+    회차는 빼고 그 수를 적는다."""
+    import numpy as np
+
+    from scripts import train_risk_model_v14 as t4
+
+    prob, y, groups = np.asarray(prob), np.asarray(y), np.asarray(groups)
+    point = t4.weighted_auc(prob, y, np.ones(len(y)))
+    keys = sorted(set(groups.tolist()))
+    members = {key: np.flatnonzero(groups == key) for key in keys}
+    rng = np.random.default_rng(seed)
+    values, skipped = [], 0
+    for _ in range(rounds):
+        chosen = rng.integers(0, len(keys), len(keys))
+        index = np.concatenate([members[keys[i]] for i in chosen])
+        if y[index].min() == y[index].max():
+            skipped += 1
+            continue
+        values.append(t4.weighted_auc(prob[index], y[index], np.ones(index.size)))
+    values = np.asarray(values)
+    return {"AUC": _r(point), "ci95": [_r(np.percentile(values, 2.5)),
+                                       _r(np.percentile(values, 97.5))],
+            "행": int(len(y)), "유사": int(y.sum()), "사건(열쇠)": len(keys),
+            "부트스트랩": {"회차": rounds, "시드": seed, "한_클래스만_뽑혀_뺀_회차": skipped}}
+
+
+def command_auc3(args) -> int:
+    """v1.4.12 는 3차를 학습에 쓰지 않았다 — 3차 107행(학습용 86 + 확인용 21)이 모두 처음 보는
+    데이터. holdout 과 같은 채점(rm.risk_score(t4.service_features(행), 모델).prob, 자기 패턴)으로
+    AUC 와 사건 단위 부트스트랩 구간. holdout 명령·결과 파일은 건드리지 않는다(보고용)."""
+    import numpy as np
+    from src.model import risk_model as rm
+
+    from scripts import train_risk_model_v14 as t4
+
+    model = service_model()
+    keys = split_keys()
+    splits = round3_splits()
+    train = t4.load_dataset(FEATURES, None)
+    holdout = t4.load_dataset(HOLDOUT, None)
+    third = [row for row in train.rows if row_key(row) in keys]
+    third_out = [row for row in train.excluded if row_key(row) in keys]
+    rows = third + holdout.rows
+    excluded = third_out + list(holdout.excluded)
+
+    def block(subset: list[dict]) -> dict:
+        prob = [rm.risk_score(t4.service_features(row), model).prob for row in subset]
+        y = [1.0 if row["최종라벨"] == "유사" else 0.0 for row in subset]
+        groups = [keys[row_key(row)] for row in subset]
+        return cluster_auc(prob, y, groups, rounds=AUC3_ROUNDS, seed=AUC3_SEED)
+
+    def kinds(subset: list[dict]) -> dict:
+        return dict(Counter(splits[row_key(row)]["수집종류"] for row in subset))
+
+    payload = {
+        "시각": _now(), "모델": model["version"],
+        "채점": ("rm.risk_score(t4.service_features(행), 모델).prob — holdout 과 같은 식"
+               "(자기 패턴)"),
+        "3차_전체": {**block(rows), "수집종류": kinds(rows),
+                   "뺀_행(이름도 이미지도 없음)": {"수": len(excluded),
+                                            "수집종류": kinds(excluded)},
+                   "나누기": dict(Counter(splits[row_key(row)]["나누기"] for row in rows))},
+        "3차_확인용": {**block(holdout.rows), "수집종류": kinds(holdout.rows),
+                    "뺀_행(이름도 이미지도 없음)": len(holdout.excluded)},
+        "3차_학습용": {**block(third), "수집종류": kinds(third)},
+    }
+    _write(ARCHIVE / "auc3_v1412.json", payload)
+    _write(WORK / "auc3_v1412.json", payload)
+    print(json.dumps(payload, ensure_ascii=False, indent=1))
+    return 0 if np.isfinite(payload["3차_전체"]["AUC"] or np.nan) else EXIT_STOP
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -1891,6 +1978,7 @@ def main(argv: list[str] | None = None) -> int:
     capture2.add_argument("--label", required=True, choices=("v1412", "R0"))
     sub.add_parser("thresholds2")
     sub.add_parser("judge2")
+    sub.add_parser("auc3")
     inputs = sub.add_parser("inputs")
     inputs.add_argument("--variant", action="append",
                         help="이름=폴더 — 까닭을 나누려고 만든 중간 판(차례대로)")
@@ -1902,7 +1990,7 @@ def main(argv: list[str] | None = None) -> int:
             "evaluate": command_evaluate, "holdout": command_holdout,
             "judge": command_judge, "extras": command_extras, "freeze2": command_freeze2,
             "capture2": command_capture2, "thresholds2": command_thresholds2,
-            "judge2": command_judge2}[args.command](args)
+            "judge2": command_judge2, "auc3": command_auc3}[args.command](args)
 
 
 if __name__ == "__main__":

@@ -674,7 +674,7 @@
     ]
   },
   "meta": {
-    "model_version": "risk_model_v1.4.7",
+    "model_version": "risk_model_v1.4.12",
     "grade_precision": 0.7039,
     "thresholds": {
       "grade": {
@@ -698,7 +698,7 @@
         "x1": 0.98,
         "x2_text": 0.75,
         "x2_img": null,
-        "x3": 0.7707,
+        "x3": 0.8665,
         "x4": null
       },
       "figure": 0.9
@@ -711,7 +711,7 @@
       "goods": 20,
       "total": 58
     },
-    "elapsed_ms": 144
+    "elapsed_ms": 94
   },
   "dataset_info": {
     "총_상표수": 1469,
