@@ -890,9 +890,15 @@ def compute(args) -> tuple[dict, int]:
                 mismatch += sum(int(expected.get(c["후보"]) != c["등급"])
                                 for c in entry["방식"][label]["후보"])
     results["계산·평가_등급_불일치"] = mismatch
-    oof = trial_oof(updated, args.v13)
-    results["심결_이름_없는_행(참고)"] = {label: trial_table(oof[label], adopted[key], tau)
-                                    for label, key, _ in MODES}
+    if getattr(args, "skip_trial_oof", False):
+        # 2026-12-01 12월 재학습: 참고 표는 v1.4 2차 시도 학습(저장된 학습 특징·v1.3)을 다시 해
+        # 계수가 같을 때만 만든다 — 새 데이터로 다시 학습한 안에는 맞지 않아 건너뛴다(하한 계산과
+        # 무관)
+        results["심결_이름_없는_행(참고)"] = "건너뜀(--skip-trial-oof)"
+    else:
+        oof = trial_oof(updated, args.v13)
+        results["심결_이름_없는_행(참고)"] = {label: trial_table(oof[label], adopted[key], tau)
+                                        for label, key, _ in MODES}
     results["유사도_환산"] = ngt.similarity_equivalents(updated)
     results["소요_초"] = round(time.perf_counter() - started, 1)
     return results, 0
@@ -984,7 +990,11 @@ def report_text(results: dict) -> str:
                   "", "단계 중앙값(ms): " + _dump(results["단계_중앙값(ms)"]), "",
                   f"계산·평가 등급 불일치: {results['계산·평가_등급_불일치']}", "",
                   "## 심결 이름 없는 행(참고 — OOF, 새 하한 + 도형 규칙)", ""]
-        for label, item in results["심결_이름_없는_행(참고)"].items():
+        reference = results["심결_이름_없는_행(참고)"]
+        if isinstance(reference, str):
+            lines += [reference, ""]
+            reference = {}
+        for label, item in reference.items():
             lines += [f"- {label}: n {item['n']} · 유사 {item['유사']} · 도형 규칙 "
                       f"{item['도형_규칙_발동']}", "",
                       "| 등급 | n | 유사 | 가중 정밀도 | 정밀도 |", "|---|---:|---:|---:|---:|",
@@ -1007,6 +1017,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--limit", type=int, default=0, help="표본마다 앞 N 질의만(배관 확인용)")
     parser.add_argument("--out-dir", type=Path, default=TRIALS)
     parser.add_argument("--dry-run", action="store_true", help="계산·보고만(JSON 을 쓰지 않음)")
+    parser.add_argument("--skip-trial-oof", action="store_true",
+                        help="심결 이름 없는 행 참고 표를 건너뜀(v1.4 2차 시도 계수가 아닌 모델)")
     args = parser.parse_args(argv)
     args.out_dir.mkdir(parents=True, exist_ok=True)
     if args.precheck:
