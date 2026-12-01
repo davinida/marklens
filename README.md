@@ -808,7 +808,7 @@ Python 3.11을 사용합니다. Windows PowerShell 예시:
 ```powershell
 py -3.11 -m venv ml\venv
 ml\venv\Scripts\python.exe -m pip install `
-  torch==2.13.0 torchvision==0.28.0 `
+  torch==2.15.0 torchvision==0.29.2 `
   --index-url https://download.pytorch.org/whl/cpu
 ml\venv\Scripts\python.exe -m pip install setuptools==84.1.0
 ml\venv\Scripts\python.exe -m pip install -c constraints.txt `
@@ -822,7 +822,7 @@ macOS/Linux(bash) 예시:
 ```bash
 python3.11 -m venv ml/venv
 ml/venv/bin/python -m pip install \
-  torch==2.13.0 torchvision==0.28.0 \
+  torch==2.15.0 torchvision==0.29.2 \
   --index-url https://download.pytorch.org/whl/cpu
 ml/venv/bin/python -m pip install setuptools==84.1.0
 ml/venv/bin/python -m pip install -c constraints.txt \
@@ -833,7 +833,7 @@ ml/venv/bin/python -m pip install -c constraints.txt \
 
 `setuptools==84.1.0` 단계는 CI(`.github/workflows/ci.yml`)·컨테이너 빌드
 (`deploy/backend.Dockerfile`)와 동일한 순서입니다. 고정 버전은 `constraints.txt`에
-있습니다(torch 2.13.0, faiss-cpu 1.14.3, open_clip_torch 2.32.0, sentence-transformers 6.1.0,
+있습니다(torch 2.15.0, faiss-cpu 1.14.3, open_clip_torch 4.2.1, sentence-transformers 6.1.0,
 wordfreq 3.1.1, httpx2 2.13.0). 새 의존성은 `constraints.txt`에 정확한 버전으로 고정한 뒤
 `requirements`에 범위로 적는 것이 원칙입니다(CI가 `-c constraints.txt`로 설치).
 
@@ -1171,16 +1171,32 @@ npm audit --omit=dev --audit-level=high
 - **처리 정책**: 패치·마이너는 `@dependabot rebase` 뒤 CI 초록을 확인하고 한 건씩 머지(Dependabot 은 리베이스 때 그 시점의 최신
   버전으로 올리므로 PR 제목보다 높은 버전이 들어올 수 있음), actions 는 메이저여도 CI 통과로 머지, 메이저는 닫고 수동 검토
   (체크리스트에 기록), 상위 PR 로 대체된 것은 닫음. 머지 뒤 `main` 은 `develop` 으로 ff.
-- **보류(열림) 4**: #51 torch 2.14.1·#53 torchvision 0.29.1 — CI(`ci.yml`)·`deploy/backend.Dockerfile`·README 설치 명령의
-  `torch==2.13.0 torchvision==0.28.0` 줄과 충돌하므로 함께 바꿔야 한다(python 잡 실패). #80 react·#81 react-dom — 함께 올려야 한다
-  (따로는 각각 CI 실패; react-dom 없이 올라왔던 #14 는 2026-10-29 닫히고 이 둘로 대체). `npm audit` 의 eslint-config-next 계열 권고는 Next 16 과 같은 메이저의 최신(16.4.3)도
-  `@next/eslint-plugin-next → fast-glob → micromatch → braces` 를 그대로 가져와 해소되지 않고 유일한 fix 가 14.2.35 다운그레이드(메이저)라
-  보류 — CI 게이트(`npm audit --omit=dev --audit-level=high`)에는 걸리지 않습니다.
+- **ML 의존성**(점수가 바뀔 수 있는 torch·torchvision·open-clip-torch): `ml/venv` 를 건드리지 않고 따로 만든 가상환경에서
+  ① 부품 출력(DB 이미지 1,469장의 CLIP 임베딩을 저장된 색인과, DB 이름 조각·대조군 이름 2,042글자의 LaBSE 임베딩, 대조군 이미지
+  92장·§3 도형 예시의 OCR 글자·면적) ② 계약 v2 §3 네 예시의 응답(`elapsed_ms` 말고) ③ ① 의 최대 차이가 1e-6 을 넘으면 지어낸 이름
+  대조군 200 × 네 방식·인용상표 266쌍의 등급·위험도(소수 넷째 자리)까지 같을 때만 올린다. 올리면 버전이 적힌 곳
+  (`constraints.txt`·`ml/requirements.txt`·`ci.yml` 의 torch 설치 줄·`deploy/backend.Dockerfile` 의 기본값·[Python 환경](#python-환경)의
+  설치 명령)을 함께 고친다.
+- **지금 버전**(2026-12-01 `chore/deps-dec` — 열린 Dependabot PR 8과 견고성 점검 R-P2-12 를 함께 정리):
+  - npm: react·react-dom 19.3.1(@types/react 19.3.3·@types/react-dom 19.3.0), jsdom 31.0.1, typescript 6.0.3, vitest 4.1.12.
+    jsdom 31 부터 `URL.createObjectURL` 이 있지만 jsdom 자신의 Blob 만 받아, 시험 설정(`frontend/vitest.setup.ts`)이 늘 가짜로 바꾼다.
+    전이 의존의 고친 버전은 `frontend/package.json` 의 `overrides` 에 적었다(brace-expansion 1.x 1.1.22·browserslist 4.28.9·
+    cross-spawn 7.1.2·js-yaml 4.3.2·typescript-eslint 8.73.0·vite 8.2.6) — 부모 패키지가 그 버전 이상을 요구하게 되면 지운다.
+    `npm audit` 은 개발 의존까지 0건.
+  - Python: cachetools 8.0.4(`backend/requirements.txt` 범위 `>=8.0.4,<9.0.0` — `TTLCache` 만 써서 7·8 의 깨지는 변경과 무관),
+    psycopg·psycopg-binary 3.3.9(같은 버전), 전이 의존 certifi 2026.10.18·opentelemetry-api 1.45.2·fsspec 2026.6.0·msgpack 1.2.4
+    (`constraints.txt`).
+  - ML: torch 2.15.0·torchvision 0.29.2(같은 날 나온 짝), open-clip-torch 4.2.1(timm 1.0.31, 새 전이 의존 tiktoken 0.14.0).
+    셋을 함께 올린 환경에서 ① CLIP 최대 차이 2.68e-6(저장된 색인과 — torch 만 올리면 8.9e-8)·LaBSE 3.0e-8·OCR 같음,
+    ② §3 네 예시 같음, ③ 대조군 800검색·인용상표 266쌍의 등급·위험도 같음. 색인은 다시 만들지 않았다(manifest 의 `packages` 는
+    색인을 만든 때의 버전).
+- **남은 것**: `pip-audit` 의 brotli 1.2.0·werkzeug 3.1.8(부하 시험 locust 의 개발 의존 — 고친 버전 1.2.1·3.1.9, 이번 범위 밖).
+  docker 기반 이미지의 메이저(node 25·26-alpine, python 3.15)는 수동 검토로 닫아 두었다(node 22·python 3.11 그대로).
 
 ### 보안 권고 대응
 
 `pip-audit`·`npm audit` 이 CI 실패 게이트라, 새 권고가 공개되면 해당 PR 의 CI 가 실패합니다. 걸린 의존성을 올려 게이트를
-복구하고 아래에 기록합니다. 올릴 수 없어 보류한 권고는 [의존성 갱신](#의존성-갱신)의 "보류(열림)" 항목에 있습니다.
+복구하고 아래에 기록합니다. 남은 권고는 [의존성 갱신](#의존성-갱신)의 "남은 것" 항목에 있습니다.
 
 ### API 한도
 
@@ -1275,7 +1291,7 @@ TLS edge는 외부의 `X-MarkLens-Client-IP`를 제거한 뒤 검증한 원격 I
 - 모델·식별력: 설명적 이름의 헛경고(이름 닮음 상한 C' 를 다르게 좁힐지), v1.4.12 가 함께 되돌린 칸과 의류 세트의 종합 판매업 유사군, 이름만 넣은 질의의 후보 업종 판정(치즈 천국), 1호·3호 목록 보강(음역), 관념의 흔한 낱말·번역어 쌍 — [통합 모델 설계 §6](docs/MarkLens_통합모델_설계.md) 맨 위·§7-19–§7-21.
 - 유명 상표 확인: 질의의 류를 계약으로 받을지, 규칙 쪽 한계("네이버후드", 소리가 같은 일반 낱말 Neighbor, 큰 표본의 약한 일치 19), 대표 로고가 없는 8개 브랜드 — 고치면 확정부터 다시 합니다([유명 상표 확인 단계](#유명-상표-확인-단계)).
 - 화면: UI 평가의 남은 P1–P3, 손그림 입력을 만들지(실현성은 판정 진행·방법 B), 업종 다름 표시·설명적 이름 안내의 결정 대기 — [UI 평가](docs/MarkLens_UI_평가.md) 처리 상태 표.
-- 의존성(12/20 뒤): 남은 Dependabot PR — 패치·마이너(psycopg-binary·react·react-dom — react 둘은 함께)는 점수와 무관하고, 메이저(jsdom·typescript·cachetools)는 따로 확인하며, torch·torchvision·open-clip-torch 는 점수가 바뀔 수 있어 다시 잰 뒤에 정합니다(tailwindcss #88 은 2026-12-01 병합 — [의존성 갱신](#의존성-갱신)).
+- 의존성: `pip-audit` 의 locust 개발 의존 둘(brotli·werkzeug)과 docker 기반 이미지의 메이저 — [의존성 갱신](#의존성-갱신)의 "남은 것".
 
 ### 팀
 
