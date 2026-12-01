@@ -817,15 +817,18 @@
 - **왜 지금 고치지 않았는지**: 문서에 적힌 까닭 없음(Next 인라인 스크립트용).
 - **다음 할 일**: Next 인라인 스크립트용 nonce 방식 — 현수님 M.
 
-### O-6. 의존성 취약점과 보류된 갱신 (R-P2-12, README 의존성 갱신)
+### O-6. 의존성 — 개발 의존 취약점 둘이 남았고, 전이 의존 여럿을 직접 고정했다 (R-P2-12, README 의존성 갱신)
 
-- **무엇인지**: 개발 의존성과 일부 파이썬 패키지에 알려진 취약점이 있고, 함께 올려야 하는 갱신 넷이 보류 중이다.
+- **무엇인지**: 견고성 점검이 찾은 의존성 취약점(npm 개발 13·pip 6패키지)과 보류된 Dependabot PR 을 2026-12-01 `chore/deps-dec` 에서 정리했다. 부하 시험 도구의 개발 의존 둘이 남았다. 고친 전이 의존은 `frontend/package.json` 의 `overrides` 와 `constraints.txt` 에 직접 고정했다.
 - **근거**:
-  - npm 개발 13(높음 4)은 모두 시험·빌드 도구라 운영 서버에는 들어가지 않는다. 운영 npm 의존성 취약점은 0 이다(견고성 점검 §0·§2-8).
-  - pip 6패키지는 모두 고친 버전이 있다. 그 가운데 certifi·opentelemetry-api·fsspec·msgpack 은 §2-8 이 "운영 경로"로 분류했다(R-P2-12 의 제목은 "운영 경로 아님·고친 버전 있음"). `constraints.txt` 에 고정된 것은 없다(견고성 점검 §2-8).
-  - 보류(열림) 4: #51 torch 2.14.1·#53 torchvision 0.29.1 은 CI·Dockerfile·README 설치 명령과 함께 바꿔야 한다. #80 react·#81 react-dom 은 함께 올려야 한다. eslint-config-next 계열 권고는 유일한 fix 가 14.2.35 다운그레이드(메이저)라 보류다(README 의존성 갱신).
-- **왜 지금 고치지 않았는지**: 운영 경로가 아니거나, 함께 바꿔야 하는 파일이 있다(위). CI 게이트(`npm audit --omit=dev --audit-level=high`)에는 걸리지 않는다(README).
-- **다음 할 일**: vitest 4.1.12 등 갱신 PR, `certifi`·`opentelemetry-api`·`fsspec`·`msgpack` 을 `constraints.txt` 에 고친 버전으로 — 다빈·현수님 S(견고성 점검 R-P2-12).
+  - 올린 것: react·react-dom 19.3.1, jsdom 31.0.1, typescript 6.0.3, vitest 4.1.12, cachetools 8.0.4, psycopg·psycopg-binary 3.3.9, torch 2.15.0·torchvision 0.29.2, open-clip-torch 4.2.1(README 의존성 갱신).
+  - 전이 의존 고정: npm `overrides` 여섯(brace-expansion 1.x·browserslist·cross-spawn·js-yaml·typescript-eslint·vite)과 `constraints.txt` 의 certifi 2026.10.18·opentelemetry-api 1.45.2·fsspec 2026.6.0·msgpack 1.2.4·tiktoken 0.14.0(open-clip-torch 4.x 가 새로 끌어옴).
+  - 결과: `npm audit` 은 개발 의존까지 0건이다. `pip-audit`(ml/venv)은 2패키지가 남았다 — brotli 1.2.0·werkzeug 3.1.8, 둘 다 locust(부하 시험)의 개발 의존이다.
+  - ML 의존성은 점수 불변을 확인한 뒤 올렸다: CLIP 최대 차이 2.68e-6(저장된 색인과), LaBSE 3.0e-8, OCR 같음, 계약 §3 네 예시 같음, 지어낸 이름 대조군 800검색·인용상표 266쌍의 등급·위험도(소수 넷째 자리) 같음(README 의존성 갱신).
+- **왜 지금 고치지 않았는지**: brotli·werkzeug 는 운영 서버에 들어가지 않는 부하 시험 도구의 의존이고, 이번 정리의 범위(Dependabot PR 과 R-P2-12 의 네 패키지)에 없었다.
+- **다음 할 일**:
+  - brotli 1.2.1·werkzeug 3.1.9 를 `constraints.txt` 에 고정한다(S).
+  - `overrides` 는 부모 패키지(eslint·@babel·eslint-config-next·vitest)가 고친 버전 이상을 요구하게 되면 지운다. 그대로 두면 그 패키지들이 새 메이저를 요구할 때 막는다.
 
 ### O-7. 이미지 중계 응답이 공용 캐시를 허용한다 (R-P2-13)
 
