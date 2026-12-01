@@ -11,6 +11,7 @@ import {
   verifyTurnstile,
 } from "@/lib/server/turnstile";
 import { getRequestId } from "@/lib/server/request-id";
+import { crossSiteRejection } from "@/lib/server/origin";
 import { cleanInputName } from "@/lib/markName";
 
 export const runtime = "nodejs";
@@ -21,9 +22,21 @@ const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 const MAX_MULTIPART_BYTES = MAX_UPLOAD_BYTES + 1024 * 1024;
 const GOODS_CODE = /^[GS][0-9]{4,6}$/;
 const MARK_TYPES = new Set(["문자", "도형", "결합"]);
+// 필드 이름 대신 화면의 말(계약 v2 §4-11) — 조사까지 붙인 주어. 백엔드(search.py FIELD_SUBJECTS)와 같은 문장
+const FIELD_SUBJECTS = { name: "상표 이름은", type_override: "유형은" } as const;
+// 백엔드(backend/src/core/validation.py)와 같은 문장·같은 상한(계약 v2 §5-8 G-4·G-6·G-9, 2026-12-01)
+const UNREADABLE_REQUEST_DETAIL = "보낸 내용을 읽을 수 없어요. 다시 시도해 주세요.";
+const FIELD_LIMIT_DETAIL = "보낸 항목이 너무 많아요. 한 번에 1,000개까지 보낼 수 있어요.";
+const UNREADABLE_NAME_DETAIL = "상표 이름의 글자를 읽을 수 없어요. 다시 입력해 주세요.";
+const FORM_FIELD_LIMIT = 1000; // 글자 필드·파일 각각 — 백엔드(Starlette 기본)와 같은 수
+// 읽지 못한 글자 자리에 들어가는 대체 문자(U+FFFD) — 브라우저·Node 는 잘못된 UTF-8 을 이 글자로 바꿔 읽는다
+const REPLACEMENT_CHARACTER = String.fromCharCode(0xfffd);
 
 export async function POST(request: Request): Promise<Response> {
   const requestId = getRequestId(request.headers);
+  // 다른 사이트의 브라우저 요청은 Turnstile 확인 전에 막는다(견고성 점검 R-P2-3)
+  const crossSite = crossSiteRejection(request, requestId);
+  if (crossSite) return crossSite;
   const contentLength = Number(request.headers.get("content-length") || "0");
   if (Number.isFinite(contentLength) && contentLength > MAX_MULTIPART_BYTES) {
     return jsonError(413, "파일이 너무 커요. 10MB 이하로 올려주세요.", requestId);
@@ -46,11 +59,20 @@ export async function POST(request: Request): Promise<Response> {
   try {
     form = await request.formData();
   } catch {
-    return jsonError(400, "업로드 요청을 읽을 수 없어요.", requestId);
+    return jsonError(400, UNREADABLE_REQUEST_DETAIL, requestId);
+  }
+  let textFields = 0;
+  let files = 0;
+  for (const value of form.values()) {
+    if (typeof value === "string") textFields += 1;
+    else files += 1;
+  }
+  if (textFields > FORM_FIELD_LIMIT || files > FORM_FIELD_LIMIT) {
+    return jsonError(400, FIELD_LIMIT_DETAIL, requestId);
   }
 
   if (form.getAll("image").length > 1) {
-    return jsonError(422, "image는 한 번만 보낼 수 있어요.", requestId);
+    return jsonError(422, "로고는 한 번만 보낼 수 있어요.", requestId);
   }
   const image = form.get("image");
   if (image !== null) {
@@ -70,22 +92,27 @@ export async function POST(request: Request): Promise<Response> {
 
   for (const field of ["name", "type_override"] as const) {
     if (form.getAll(field).length > 1) {
-      return jsonError(422, `${field}는 한 번만 보낼 수 있어요.`, requestId);
+      return jsonError(422, `${FIELD_SUBJECTS[field]} 한 번만 보낼 수 있어요.`, requestId);
     }
     if (form.get(field) instanceof File) {
-      return jsonError(422, `${field}는 문자열이어야 해요.`, requestId);
+      return jsonError(422, `${FIELD_SUBJECTS[field]} 글자로 보내 주세요.`, requestId);
     }
   }
 
-  // 백엔드와 같은 정리(서식 문자 제거 → NFC → 앞뒤 공백) 뒤에 길이를 센다 — 견고성 점검 B14
-  const name = cleanInputName(form.get("name") as string | null);
+  // 읽지 못한 글자(대체 문자 U+FFFD)가 든 이름은 400 — 백엔드와 같은 문장(G-4)
+  const rawName = (form.get("name") as string | null) ?? "";
+  if (rawName.includes(REPLACEMENT_CHARACTER)) {
+    return jsonError(400, UNREADABLE_NAME_DETAIL, requestId);
+  }
+  // 백엔드와 같은 정리(서식·제어 문자 정리 → NFC → 앞뒤 공백) 뒤에 길이를 센다 — 견고성 점검 B14·G-1
+  const name = cleanInputName(rawName);
   if (Array.from(name).length > 100) {
     return jsonError(422, "상표 이름은 100자 이하로 입력해 주세요.", requestId);
   }
 
   const rawGoods = form.getAll("goods_codes");
   if (rawGoods.some((value) => typeof value !== "string")) {
-    return jsonError(422, "goods_codes는 문자열이어야 해요.", requestId);
+    return jsonError(422, "유사군 코드는 글자로 보내 주세요.", requestId);
   }
   const goodsCodes = [...new Set(
     (rawGoods as string[])

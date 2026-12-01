@@ -132,7 +132,9 @@ def test_missing_query_and_class_is_422_with_reason(client):
     for params in ({}, {"q": ""}, {"q": "   "}):
         response = client.get("/goods/search", params=params)
         assert response.status_code == 422
-        assert "nice_class" in response.json()["detail"]
+        # 이유는 필드 이름 대신 화면의 말로(2026-12-01 — 그 전 "nice_class" 가 문장에 있었다)
+        assert "류 번호" in response.json()["detail"]
+        assert "nice_class" not in response.json()["detail"]
     assert client.get("/goods/search", params={"q": "  ", "nice_class": 25}).status_code == 200
 
 

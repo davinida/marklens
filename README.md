@@ -29,7 +29,7 @@ MarkLens는 상표(도형·결합상표)의 출처 혼동 위험도를 외관·�
 | [등록상표 DB](#등록상표-db) | 완료 | 1,469건 = 기존 수집 1,100 + 유명 브랜드 283(30개 브랜드·13개 업종) + 유명 브랜드(대표 표장) 86 · generation `20261125T150922Z-65899354a8f6`(2026-11-26 승격) · 유사군 보유 1,469/1,469 · 유형 결합 1,281·도형 178·문자 10 · 기동 캐시 X1 발음 1,241·X3 관념 783(LaBSE)·X2 철자 1,292·상품 변환표 91,591 |
 | [유명 상표 확인 단계](#유명-상표-확인-단계) | 완료 | 서비스 연결 v1.4.7(2026-11-26) — 등록부 58 브랜드·표기 129·표장 542, 확정 파일 `shared/famous_check_confirmed.json`(약한 일치 조건 W2) · 판정의 바닥이 전체 등급보다 높을 때만 전체 등급을 올리고 맨 위 배너 · 후보 목록은 확인 없을 때와 같음 · 추가 시간 질의당 중앙값 7.5ms · 등록부·확정 파일이 없거나 해시가 다르면 검색 준비 안 됨 |
 | [정답 데이터(심결례)](#정답-데이터) | 완료 | 라벨 916행 = 유사 410·비유사 294·제외 212(1차 430·2차 346·3차 140) · 도형계 유사·비유사 122행·문자계 542행 · 지금 계수의 학습 특징 597행(1차 350·2차 247) · 12월 재학습 입력 683행(1·2차 597 + 3차 학습용 86) + 3차 확인용 21행 · 보관: 비공개 데이터 저장소 `marklens-data` 의 `trials/`(`ml/data/trials/`) — [통합 모델 설계 §6-1](docs/MarkLens_통합모델_설계.md) |
-| [테스트](#검증-명령) | 완료 | Python `2086 passed, 46 skipped`(가짜 ML 모드 — xfail 0; 건너뜀 중 20 은 새 관념 점수의 실제 모델 시험) · X3 실제 모델 `250 passed`(관념 축 219 + 조각 비교 31) · Vitest `517 passed`(32 파일) · Playwright `54 passed, 48 skipped`(접근성 점검 24건은 데스크톱 프로젝트에서만) |
+| [테스트](#검증-명령) | 완료 | Python `2150 passed, 46 skipped`(가짜 ML 모드 — xfail 0; 건너뜀 중 20 은 새 관념 점수의 실제 모델 시험) · X3 실제 모델 `250 passed`(관념 축 219 + 조각 비교 31) · Vitest `589 passed`(34 파일) · Playwright `54 passed, 48 skipped`(접근성 점검 24건은 데스크톱 프로젝트에서만) |
 | [CI](#ci) | 완료 | GitHub Actions 4잡(python · frontend · deployment-config · backend-image) |
 | [공개 배포](#공개-배포-준비) | 보류 | 템플릿만 제공 — 실제 도메인·TLS·계정 배포는 하지 않음 |
 
@@ -55,6 +55,17 @@ bash scripts/dev-stop.sh
 file 모드(`DATABASE_URL` 없음) + Turnstile dev bypass로 검색·상표명 확인·발음/관념 유사
 후보 화면을 모두 시연할 수 있습니다. Docker, Nginx, PostgreSQL, 실제 Turnstile 키는 공개
 배포용이며 로컬 평가에는 필요 없습니다. 상표명 확인만 KIPRIS 키가 있어야 합니다.
+
+nginx 없이 띄우면 사용자별 한도가 없습니다 — 화면의 요청은 모두 중계(Next BFF) 한 곳에서 백엔드로 가므로, 백엔드의 한도(검색 1분에
+10번)를 보는 사람 모두가 함께 씁니다(견고성 점검 R-P2-2, 사용자별 한도는 nginx 앞단 — [공개 배포 준비](#공개-배포-준비)). 여러 사람이
+함께 시연할 때는 파일을 고치지 않고 환경 변수로 한도를 올려 띄웁니다. 상표명 확인(`MARKLENS_NAMECHECK_RATELIMIT`)은 KIPRIS 예산을 지키도록
+그대로 둡니다.
+
+```bash
+MARKLENS_SEARCH_RATELIMIT=600/minute MARKLENS_IMAGES_RATELIMIT=600/minute \
+MARKLENS_PHONETIC_RATELIMIT=600/minute MARKLENS_X3_RATELIMIT=600/minute \
+MARKLENS_GOODS_RATELIMIT=600/minute bash scripts/dev-start.sh
+```
 
 ## 목차
 
@@ -641,7 +652,7 @@ Browser
 - `scripts/`: 개발 서버 통합 시작·종료(`dev-start.sh`/`.ps1`, `dev-stop.sh`/`.ps1`)
 - `deploy/`, `compose.production.yml`: 공개 배포 준비 템플릿
 - `shared/model/`: 통합 모델 계수 JSON — 서비스 기본 `risk_model_v1.4.12.json`, 되돌리기 설정이 고르는 v1.4.11·v1.4.10·v1.4.9·v1.4.8·v1.4.7·v1.4.6, 그 원본들(v1.4.5·v1.4.3·v1.4.2·v1.4.1·v1.4), 이름 있는 계수의 원본 `risk_model_v1.json`(version risk_model_v1.3) — 판마다 바꾼 것은 [안내](shared/model/README.md); 사진 판정 방향 벡터(`photo_direction_v1.json`)
-- `shared/text/clean_input_name_cases.json`: 상표명 입력 정리(보이지 않는 서식 문자 제거·NFC·앞뒤 공백) 공용 사례 — 백엔드 `clean_input_name`·프런트 `frontend/lib/markName.ts` 가 같은 결과인지 pytest·Vitest 가 이 파일로 본다(2026-11-23)
+- `shared/text/clean_input_name_cases.json`: 상표명 입력 정리(보이지 않는 서식 문자 제거·제어 문자 정리 — ANSI 시퀀스 통째로, 탭·줄 바꿈은 공백(2026-12-01)·NFC·앞뒤 공백) 공용 사례 — 백엔드 `clean_input_name`·프런트 `frontend/lib/markName.ts` 가 같은 결과인지 pytest·Vitest 가 이 파일로 본다(2026-11-23)
 - `shared/applicant_aliases.json`: 출원인 별칭 표(같은 회사 표기 차이·계열사, 사람 결정) — 이름 없는 입력의 등급 하한을 실제 검색으로 맞출 때 형제 표장 빼기에 씀
 - `shared/famous_registry.json`·`shared/famous_registry_overrides.json`: 유명 상표 등록부(상표 단위 — 표장 역할은 사람이 고름)와 사람이 정한 값(고르기 도구가 내보내는 형식 — 2026-11-26 부터 사람이 고른 값이 들어 있음) — 등록부는 서비스가 기동 때 읽음(v1.4.7), overrides 는 읽지 않음([유명 상표 확인 단계](#유명-상표-확인-단계))
 - `shared/famous_check_confirmed.json`: 유명 상표 판정 규칙의 확정 파일(2026-11-26) — 약한 일치 조건과 기준, 판정 모듈·등록부·overrides 의 해시, 기준용·확인용 목표의 값. 판정 모듈이나 등록부를 고치면 시험이 해시가 다름을 알림 — 서비스가 기동 때 읽어 등록부의 해시를 대조함(v1.4.7, [유명 상표 확인 단계](#유명-상표-확인-단계))

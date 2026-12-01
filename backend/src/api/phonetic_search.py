@@ -10,7 +10,7 @@ import anyio
 import anyio.to_thread
 from fastapi import APIRouter, HTTPException, Request, status
 
-from ..core import config, engine, phonetic_search, storage
+from ..core import config, engine, phonetic_search, storage, validation
 from ..core.ratelimit import limiter
 from ..schemas.dataset import DatasetInfo
 from ..schemas.phonetic_search import (
@@ -81,7 +81,7 @@ async def phonetic_search_endpoint(
     if not engine.state.ready:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="엔진이 아직 초기화되지 않았어요. 잠시 후 다시 시도하세요.",
+            detail=validation.ENGINE_NOT_READY_DETAIL,  # 검색과 같은 문장(2026-12-01)
         )
     top_k = payload.top_k if payload.top_k is not None else config.PHONETIC_TOP_K_DEFAULT
     min_similarity = config.PHONETIC_MIN_SIMILARITY

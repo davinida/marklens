@@ -47,6 +47,7 @@ from .core import (  # noqa: E402
     phonetic_search,
     semantic_search,
     storage,
+    validation,
 )
 from .core.auth import require_api_key  # noqa: E402
 from .core.ratelimit import limiter, rate_limit_exceeded_handler  # noqa: E402
@@ -79,6 +80,14 @@ async def lifespan(app: FastAPI):
         kipris_client.close_client()
 
 
+def api_docs_kwargs(environment: str) -> dict:
+    """API 문서 주소(/docs·/redoc·/openapi.json) — 운영(production)에서는 끈다(견고성 점검 R-P2-4,
+    백엔드는 내부망이지만 이중으로). 개발·시험에서는 FastAPI 기본 그대로."""
+    if environment == "production":
+        return {"docs_url": None, "redoc_url": None, "openapi_url": None}
+    return {}
+
+
 app = FastAPI(
     title="MarkLens API",
     description=(
@@ -87,6 +96,7 @@ app = FastAPI(
     ),
     version="0.1.0",
     lifespan=lifespan,
+    **api_docs_kwargs(config.ENVIRONMENT),
 )
 
 
@@ -102,30 +112,42 @@ app.add_exception_handler(RateLimitExceeded, rate_limit_exceeded_handler)
 # === 검증 오류·허용하지 않는 메서드 — 한국어 해요체(견고성 점검 R-P2-6, 계약 v2 §5-1) ===
 # FastAPI 기본은 pydantic 의 영어 목록(422)·"Method Not Allowed"(405)다. 상태 코드·헤더(Allow 등)는
 # 그대로 두고 detail 만 문장 하나로 바꾼다. 다른 HTTPException 은 FastAPI 기본 처리 그대로.
-_VALIDATION_REASONS = {
-    "missing": "꼭 넣어야 해요",
-    "int_parsing": "정수여야 해요",
-    "int_type": "정수여야 해요",
-    "float_parsing": "숫자여야 해요",
-    "float_type": "숫자여야 해요",
-    "bool_parsing": "참·거짓 값이어야 해요",
-    "string_type": "글자여야 해요",
-    "json_invalid": "JSON 형식이 맞지 않아요",
-    "model_attributes_type": "JSON 객체여야 해요",
-    "dict_type": "JSON 객체여야 해요",
-    "list_type": "목록이어야 해요",
+NOT_FOUND_DETAIL = "요청한 주소를 찾을 수 없어요."
+# 필드 이름 대신 화면의 말(계약 v2 §4-11) — 조사까지 붙인 주어(2026-12-01). 여기에 없는 필드는
+# 이름을 말하지 않고 VALUE_FORMAT_DETAIL 로
+FIELD_SUBJECTS = {
+    "name": "상표 이름은",
+    "top_k": "결과 개수는",
+    "limit": "결과 개수는",
+    "offset": "시작 위치는",
+    "q": "상품 검색어는",
+    "nice_class": "류 번호는",
 }
+VALUE_FORMAT_DETAIL = "보낸 값 가운데 형식에 맞지 않는 것이 있어요."
+_VALIDATION_REASONS = {
+    "missing": "꼭 넣어 주세요",
+    "int_parsing": "숫자로 넣어 주세요",
+    "int_type": "숫자로 넣어 주세요",
+    "float_parsing": "숫자로 넣어 주세요",
+    "float_type": "숫자로 넣어 주세요",
+    "bool_parsing": "참·거짓 값으로 보내 주세요",
+    "string_type": "글자로 보내 주세요",
+    "list_type": "목록으로 보내 주세요",
+}
+# 본문 자체를 읽지 못한 것 — JSON 이 깨졌거나, 객체가 아니거나, 본문이 없음
+_UNREADABLE_BODY_KINDS = {"json_invalid", "model_attributes_type", "dict_type", "missing"}
 
 
 def validation_detail(path: str, errors: list) -> str:
-    """검증 오류(첫 항목) → 문장 하나. /search/v2 의 top_k 는 본문의 같은 검사와 같은 문장."""
+    """검증 오류(첫 항목) → 사용자 말 문장 하나 — 필드 이름 대신 화면의 말(FIELD_SUBJECTS).
+    /search/v2 의 top_k 는 본문의 같은 검사와 같은 문장."""
     first = errors[0] if errors else {}
     kind = str(first.get("type", ""))
-    if kind == "json_invalid":
-        return "요청 본문이 JSON 형식에 맞지 않아요."
     loc = [str(part) for part in first.get("loc", ())
            if not isinstance(part, int) and part not in ("query", "body", "path")]
     field = ".".join(loc)
+    if kind == "json_invalid" or (not field and kind in _UNREADABLE_BODY_KINDS):
+        return validation.UNREADABLE_REQUEST_DETAIL
     if path == "/search/v2" and field == "top_k":
         return search.TOP_K_DETAIL
     ctx = first.get("ctx") or {}
@@ -142,10 +164,11 @@ def validation_detail(path: str, errors: list) -> str:
         spacer = "" if tail.startswith(("자", "보다")) else " "
         reason = f"{ctx[key]}{spacer}{tail}"
     else:
-        reason = _VALIDATION_REASONS.get(kind, "형식이 맞지 않아요")
-    if not field:
-        return f"요청 내용이 형식에 맞지 않아요({reason})."
-    return f"{field}는 {reason}."
+        reason = _VALIDATION_REASONS.get(kind, "형식에 맞지 않아요")
+    subject = FIELD_SUBJECTS.get(field)
+    if subject is None:
+        return VALUE_FORMAT_DETAIL
+    return f"{subject} {reason}."
 
 
 @app.exception_handler(RequestValidationError)
@@ -164,6 +187,10 @@ async def http_exception_korean_handler(request: Request, exc: StarletteHTTPExce
         detail = (f"이 주소에는 {request.method} 요청을 보낼 수 없어요. {allowed} 요청만 받아요."
                   if allowed else f"이 주소에는 {request.method} 요청을 보낼 수 없어요.")
         return JSONResponse(status_code=exc.status_code, content={"detail": detail},
+                            headers=exc.headers)
+    if exc.status_code == status.HTTP_404_NOT_FOUND and exc.detail == "Not Found":
+        # 없는 주소의 기본 문구만 바꾼다 — 엔드포인트가 직접 정한 404 문장은 그대로
+        return JSONResponse(status_code=404, content={"detail": NOT_FOUND_DETAIL},
                             headers=exc.headers)
     return await default_http_exception_handler(request, exc)
 
