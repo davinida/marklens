@@ -202,3 +202,52 @@ def test_follows_the_distinctiveness_judgement_for_the_querys_goods():
         judged = model.judge_name(name, goods)
         assert [(w.word, w.distinctive, w.reason) for w in described(name, goods).words] == [
             (j.token, not j.is_weak, "·".join(j.reasons)) for j in judged]
+
+
+# ---- 판정 전에 버린 낱말·싣지 않은 낱말(2026-12-01, 한계 정리 U-11 — 계약 v2 §2-7) --------
+
+
+def test_more_words_are_listed_only_when_there_are_more():
+    """일곱째부터의 낱말은 선택 필드 more_words 로(있을 때만) — words·more·more_generic 은
+    그대로."""
+    judged = [_judged(f"낱말{i}", 0.0 if i == 7 else 1.0,
+                      "다수 등록(A=3, N=3)" if i == 7 else "조어") for i in range(1, 9)]
+    data = nw.describe(judged).to_dict()
+    assert [w["word"] for w in data["more_words"]] == ["낱말7", "낱말8"]
+    assert data["more_words"][0]["category"] == "흔히 쓰는 말" and data["more"] == 2
+    assert "more_words" not in nw.describe(judged[:6]).to_dict()
+
+
+@pytest.mark.parametrize(("name", "expected"), [
+    ("주식회사 커피 코리아", [("주식회사", "회사 형태"), ("코리아", "부가어")]),
+    ("㈜스타벅스 코리아", [("(주)", "회사 형태"), ("코리아", "부가어")]),
+    ("THE COFFEE & BREAD", [("the", "영문 기능어"), ("&", "기호")]),
+    ("Coffee of the Day", [("of", "영문 기능어"), ("the", "영문 기능어")]),
+    ("삼성三星 전자", [("三星", "한자")]),
+    ("★ 블루 ★ 커피", [("★", "기호")]),
+    ("Магазин 커피", [("магазин", "다른 글자")]),
+    ("블루커피", []),
+    ("MAGIC#", []),  # 낱말에 붙은 기호는 낱말이 아니다
+    ("주식회사 코리아", []),  # 모두 그런 말이면 X1 이 지우지 않는다
+    ("", []),
+])
+def test_dropped_words(name, expected):
+    assert [(w.word, w.kind) for w in nw.dropped_words(name)] == expected
+
+
+def test_dropped_words_follow_x1_normalization():
+    """보통 낱말 세 묶음의 합이 X1 의 UNIVERSAL_GENERIC 이고, 지우기 전 낱말이 X1 과 같다."""
+    from src.axes import x1_phonetic as x1
+
+    assert set().union(*nw.GENERIC_GROUPS.values()) == x1.UNIVERSAL_GENERIC
+    for name in ["주식회사 커피 코리아", "(유) 한빛-글로벌 GROUP", "Café de Paris", "삼성三星 전자",
+                 "블루커피2 ２４", "PAIK'S COFFEE", "the the 커피", "하늘★바다", "Ａ＆Ｂ ㈜"]:
+        text = x1.unicodedata.normalize("NFKC", name.translate(nw._TRADEMARK_SYMBOLS)).casefold()
+        rest = nw._COMPANY_MARK.sub(lambda m: " " * len(m.group()), text)
+        assert nw._pre_tokens(rest) == x1._token_sets(name, frozenset())[0], name
+
+
+def test_dropped_words_are_listed_only_when_present():
+    data = nw.describe([_judged("커피", 0.0, "1호 보통명칭")], "주식회사 커피").to_dict()
+    assert data["dropped"] == [{"word": "주식회사", "kind": "회사 형태"}]
+    assert "dropped" not in nw.describe([_judged("커피", 0.0, "1호 보통명칭")], "커피").to_dict()

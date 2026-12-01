@@ -359,13 +359,15 @@ test("name evidence opens and remains visible in the result dashboard", async ({
   await page.getByRole("textbox", { name: "상표 이름" }).fill("BBQ");
   await page.getByRole("button", { name: "이름 확인" }).click();
   await expect(page.getByText("동일 상표 이름 등록", { exact: true })).toBeVisible();
+  // 이름 확인 패널은 요약 한 줄 + "자세히 보기"(UI 평가 P2-4) — 후보 목록은 펼친 뒤
+  await page.getByRole("button", { name: "자세히 보기" }).click();
   await expect(page.getByRole("button", { name: /BBQ/ })).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "발음이 비슷한 등록상표" }),
   ).toBeVisible();
-  await expect(page.getByText("X1 호칭(발음) 유사도 · DB 1건 대상 · 참고 정보")).toBeVisible();
+  await expect(page.getByText("발음 유사도 · 등록상표 1건과 비교 · 참고 정보")).toBeVisible();
   await expect(page.getByRole("heading", { name: "뜻이 비슷한 후보" })).toBeVisible();
-  await expect(page.getByText("X3 관념(뜻) 유사도 · DB 1건 대상 · 참고 정보")).toBeVisible();
+  await expect(page.getByText("뜻 유사도 · 등록상표 1건과 비교 · 참고 정보")).toBeVisible();
   await expect(page.getByText("82%")).toBeVisible();
 
   await page.getByRole("button", { name: /BBQ/ }).click();
@@ -444,7 +446,10 @@ test("selected goods survive the search and appear in the result summary", async
   expect(searchBody).toContain("S120602");
   await expect(page.getByText("지정상품(업종) 50%")).toBeVisible();
   await page.getByRole("button").filter({ hasText: "이모지로고" }).click();
-  await expect(page.getByText(/지정상품\(업종\) 유사군 G0502/)).toBeVisible();
+  // 업종 겹침은 한 줄로, 유사군 코드는 접어 둔다(UI 평가 P2-6)
+  await expect(page.getByTestId("candidate-goods-overlap")).toHaveText("업종 겹침 50%");
+  await page.getByText("이 상표의 유사군 코드 보기").click();
+  await expect(page.getByText(/^G0502/)).toBeVisible();
   await expectNoHorizontalOverflow(page);
 });
 

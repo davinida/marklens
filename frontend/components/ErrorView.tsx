@@ -38,14 +38,15 @@ export default function ErrorView({
         <p role="alert" className="mt-2 text-[14px] leading-relaxed text-sub">
           {message}
         </p>
-        <span className="mt-3 inline-block rounded-full bg-low-bg px-3 py-1 text-[11px] font-bold text-sub tnum">
-          {apiError?.status ? `HTTP ${apiError.status}` : "연결 실패"}
-        </span>
-        {apiError?.requestId && (
-          <p className="mt-2 break-all text-[11px] text-sub tnum">
-            요청 ID: {apiError.requestId}
-          </p>
-        )}
+        {/* 상태 코드는 문의할 때 쓰는 값이라 요청 ID 옆에 작은 글씨로(UI 평가 P3-1 — 그 전에는 배지) */}
+        <p data-testid="error-meta" className="mt-3 break-all text-[11px] text-sub tnum">
+          {[
+            apiError?.requestId ? `요청 ID: ${apiError.requestId}` : null,
+            apiError?.status ? `HTTP ${apiError.status}` : "연결 실패",
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </p>
         {apiError?.retryAfter && (
           <p className="mt-1 text-[11px] text-sub">
             다시 시도 가능: {apiError.retryAfter}초 후
@@ -56,7 +57,7 @@ export default function ErrorView({
         <button
           type="button"
           onClick={onEdit}
-          className="press w-full rounded-md bg-blue-dark py-3.5 text-[15px] font-bold text-white hover:bg-[#174ea6]"
+          className="press w-full rounded-md bg-blue-dark py-3.5 text-[15px] font-bold text-white hover:bg-blue-deep"
         >
           입력 확인 후 다시 시도
         </button>

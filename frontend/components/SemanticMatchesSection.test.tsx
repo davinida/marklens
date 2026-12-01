@@ -39,12 +39,13 @@ describe("SemanticMatchesSection", () => {
     render(<SemanticMatchesSection phase={{ name: "result", data: RESULT }} />);
 
     expect(screen.getByRole("heading", { name: "뜻이 비슷한 후보" })).toBeVisible();
-    expect(screen.getByText("X3 관념(뜻) 유사도 · DB 595건 대상 · 참고 정보")).toBeVisible();
+    // 축 코드(X3)·출원번호는 내부 값이라 보이지 않는다(UI 평가 P2-4)
+    expect(screen.getByText("뜻 유사도 · 등록상표 595건과 비교 · 참고 정보")).toBeVisible();
     expect(screen.getByText("KING")).toBeVisible();
     expect(screen.getByText("80.7%")).toBeVisible();
     expect(screen.getByText("60%")).toBeVisible();
     expect(screen.getAllByText("관념(뜻) 유사도")).toHaveLength(2);
-    expect(screen.getByText(/4020210000001/)).toBeVisible();
+    expect(screen.queryByText(/4020210000001/)).not.toBeInTheDocument();
     expect(screen.getByRole("img", { name: "KING 등록상표" })).toHaveAttribute(
       "src",
       "/api/images/4020210000001.png",

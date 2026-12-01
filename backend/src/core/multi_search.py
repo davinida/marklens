@@ -1371,7 +1371,8 @@ def _name_words(distinct: Distinctiveness, split_name: str | None, goods: frozen
                     record = state.by_appno.get(candidate.id)
                     pair = (goods or frozenset()) | (record.goods if record else frozenset())
                     used[token] = distinct.judge(token, pair or None)
-        return nw.describe([used.get(judgement.token, judgement) for judgement in judged])
+        return nw.describe([used.get(judgement.token, judgement) for judgement in judged],
+                           split_name)
     except Exception as exc:
         logger.error("낱말별 식별력 정리 실패(%s) — 검색 결과는 그대로 낸다", type(exc).__name__)
         return None

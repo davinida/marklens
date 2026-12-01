@@ -37,14 +37,19 @@
 
 from __future__ import annotations
 
+import re
+import unicodedata
 from dataclasses import dataclass
 from typing import Iterable
 
+from .axes.x1_phonetic import UNIVERSAL_GENERIC, normalize_name
+
 __all__ = [
     "CATEGORIES", "CATEGORY_COMMON", "CATEGORY_GOODS", "CATEGORY_OTHER", "CATEGORY_PERSON",
-    "CATEGORY_PLACE", "CATEGORY_QUALITY", "CATEGORY_SHORT", "CAP_REASONS", "GENERIC_ALL",
-    "GENERIC_NONE", "GENERIC_SOME", "NameWords", "REASON_CATEGORIES", "REASON_CODES",
-    "STRONG_REASONS", "WORD_LIMIT", "Word", "category", "describe", "reason_code",
+    "CATEGORY_PLACE", "CATEGORY_QUALITY", "CATEGORY_SHORT", "CAP_REASONS", "DROPPED_KINDS",
+    "DroppedWord", "GENERIC_ALL", "GENERIC_NONE", "GENERIC_SOME", "NameWords",
+    "REASON_CATEGORIES", "REASON_CODES", "STRONG_REASONS", "WORD_LIMIT", "Word", "category",
+    "describe", "dropped_words", "reason_code",
 ]
 
 # ---- 화면용 사유 분류(응답의 값 그대로) -------------------------------------------------------
@@ -118,11 +123,133 @@ class Word:
                 "reason": self.reason}
 
 
+# ---- 판정 전에 버린 낱말(계약 v2 §2-7 dropped, 2026-12-01 — 한계 정리 U-11) --------------------
+# X1 정규화(normalize_name — 식별력 판정·호칭·관념이 함께 쓴다)가 낱말을 나누기 전·뒤에 버리는 것:
+# 회사표시 기호((주)·㈜ …), 회사 형태·부가어·영문 기능어(UNIVERSAL_GENERIC), 한자·다른 글자의 낱말,
+# 기호만으로 된 낱말. 판정이 아니라 "어느 낱말을 보지 않았는지"를 화면에 보이려는 것이다 — 이 정리는
+# normalize_name 의 결과와 맞춰 본다(남은 낱말이 normalize_name 과 같을 때만 보통 낱말을 뺀 것으로
+# 싣는다; 이름의 낱말이 모두 그런 말이면 X1 이 지우지 않으므로 싣지 않는다).
+DROPPED_COMPANY = "회사 형태"
+DROPPED_EXTRA = "부가어"
+DROPPED_FUNCTION = "영문 기능어"
+DROPPED_HANJA = "한자"
+DROPPED_SCRIPT = "다른 글자"
+DROPPED_SYMBOL = "기호"
+DROPPED_KINDS: tuple[str, ...] = (
+    DROPPED_COMPANY, DROPPED_EXTRA, DROPPED_FUNCTION, DROPPED_HANJA, DROPPED_SCRIPT, DROPPED_SYMBOL,
+)
+# UNIVERSAL_GENERIC 의 세 묶음(x1_phonetic 의 주석과 같은 나눔 —
+# 합이 UNIVERSAL_GENERIC 인지 시험이 본다)
+GENERIC_GROUPS: dict[str, frozenset[str]] = {
+    DROPPED_COMPANY: frozenset({"주식회사", "유한회사", "합자회사", "co", "ltd", "inc", "corp",
+                                "corporation", "company", "llc", "gmbh", "plc", "limited"}),
+    DROPPED_EXTRA: frozenset({"코리아", "korea", "인터내셔널", "international", "글로벌", "global",
+                              "그룹", "group", "컴퍼니", "홀딩스", "holdings"}),
+    DROPPED_FUNCTION: frozenset({"the", "a", "an", "of", "and", "for", "by"}),
+}
+# X1 의 회사표시 기호와 같은 꼴
+_COMPANY_MARK = re.compile(r"\(\s*(?:주|유|합|합자|유한|재|사|의)\s*\)")
+_TRADEMARK_SYMBOLS = str.maketrans("", "", "®™℠©")
+
+
+def _is_separator(ch: str) -> bool:
+    return unicodedata.category(ch)[0] in ("P", "S", "Z", "C")
+
+
+def _script(ch: str) -> str:
+    """H 한글 · L 영문 · D 숫자 · O 그 밖 — X1 의 문자 종류와 같은 나눔(라틴 확장 글자는 기본
+    글자로)."""
+    code = ord(ch)
+    if 0xAC00 <= code <= 0xD7A3 or 0x3131 <= code <= 0x318E or 0x1100 <= code <= 0x11FF:
+        return "H"
+    base = unicodedata.normalize("NFD", ch)[0] if ord(ch) < 0x2E80 else ch
+    if "a" <= base <= "z":
+        return "L"
+    if "0" <= ch <= "9":
+        return "D"
+    return "O"
+
+
+def _is_hanja(text: str) -> bool:
+    return all(unicodedata.name(ch, "").startswith(("CJK UNIFIED", "CJK COMPATIBILITY"))
+               for ch in text)
+
+
+def _pre_tokens(text: str) -> list[str]:
+    """X1 이 보통 낱말을 지우기 전의 낱말(문자 종류 경계로 나눔, 그 밖 글자는 버림, 연속 중복
+    한 번)."""
+    tokens: list[str] = []
+    for chunk in "".join(" " if _is_separator(ch) else ch for ch in text
+                         if unicodedata.category(ch)[0] != "M").split():
+        run, kind = "", ""
+        for ch in chunk:
+            current = _script(ch)
+            if current != kind:
+                if run and kind != "O":
+                    tokens.append(run)
+                run, kind = "", current
+            latin = current == "L" and ord(ch) < 0x2E80
+            run += unicodedata.normalize("NFD", ch)[0] if latin else ch
+        if run and kind != "O":
+            tokens.append(run)
+    return [token for index, token in enumerate(tokens) if index == 0 or token != tokens[index - 1]]
+
+
+@dataclass(frozen=True, slots=True)
+class DroppedWord:
+    """판정 전에 버린 낱말 — X1 정규화의 꼴(소문자·NFKC; 회사표시 기호는 "(주)" 꼴)과 종류."""
+
+    word: str
+    kind: str  # DROPPED_KINDS
+
+    def to_dict(self) -> dict:
+        return {"word": self.word, "kind": self.kind}
+
+
+def dropped_words(name: str | None) -> tuple[DroppedWord, ...]:
+    """이름에서 판정 전에 버린 낱말(이름 순서, 같은 낱말은 한 번). 없으면 빈 튜플."""
+    if not name:
+        return ()
+    text = unicodedata.normalize("NFKC", str(name).translate(_TRADEMARK_SYMBOLS)).casefold()
+    found: list[tuple[int, DroppedWord]] = []
+    for match in _COMPANY_MARK.finditer(text):
+        mark = re.sub(r"\s+", "", match.group())
+        found.append((match.start(), DroppedWord(mark, DROPPED_COMPANY)))
+    rest = _COMPANY_MARK.sub(lambda m: " " * len(m.group()), text)
+    for chunk in re.finditer(r"\S+", rest):
+        word = chunk.group()
+        if all(_is_separator(ch) for ch in word):
+            found.append((chunk.start(), DroppedWord(word, DROPPED_SYMBOL)))
+            continue
+        for run in re.finditer(r"[^\s]+", "".join(
+                ch if (not _is_separator(ch) and _script(ch) == "O"
+                       and unicodedata.category(ch)[0] == "L") else " " for ch in word)):
+            kind = DROPPED_HANJA if _is_hanja(run.group()) else DROPPED_SCRIPT
+            found.append((chunk.start() + run.start(), DroppedWord(run.group(), kind)))
+    pre = _pre_tokens(rest)
+    kept = [token for token in pre if token not in UNIVERSAL_GENERIC]
+    # X1 이 실제로 지운 보통 낱말만(모두 그런 말이면 지우지 않는다)
+    if kept and kept == normalize_name(name):
+        position = 0
+        for token in pre:
+            if token in UNIVERSAL_GENERIC:
+                kind = next(group for group, words in GENERIC_GROUPS.items() if token in words)
+                at = text.find(token, position)
+                found.append((at if at >= 0 else len(text), DroppedWord(token, kind)))
+                position = max(position, at + 1)
+    out: list[DroppedWord] = []
+    for _, word in sorted(found, key=lambda item: item[0]):
+        if word not in out:
+            out.append(word)
+    return tuple(out)
+
+
 @dataclass(frozen=True, slots=True)
 class NameWords:
-    """질의 이름의 낱말별 판정(이름 순서, 같은 낱말은 한 번)."""
+    """질의 이름의 낱말별 판정(이름 순서, 같은 낱말은 한 번)과 판정 전에 버린 낱말."""
 
     words: tuple[Word, ...]
+    dropped: tuple[DroppedWord, ...] = ()
 
     @property
     def generic(self) -> str:
@@ -133,19 +260,27 @@ class NameWords:
         return GENERIC_ALL if weak == len(self.words) else GENERIC_SOME
 
     def to_dict(self, limit: int = WORD_LIMIT) -> dict:
-        """응답의 name_words(계약 v2 §2-7) — 낱말은 앞에서 limit 개까지, 나머지는 수만."""
+        """응답의 name_words(계약 v2 §2-7) — 낱말은 앞에서 limit 개까지, 나머지는 수와 함께
+        선택 필드 more_words 로(그런 낱말이 있을 때만), 판정 전에 버린 낱말은 선택 필드
+        dropped 로(있을 때만)."""
         rest = self.words[limit:]
-        return {
+        out = {
             "generic": self.generic,
             "words": [word.to_dict() for word in self.words[:limit]],
             "more": len(rest),
             "more_generic": sum(1 for word in rest if not word.distinctive),
         }
+        if rest:
+            out["more_words"] = [word.to_dict() for word in rest]
+        if self.dropped:
+            out["dropped"] = [word.to_dict() for word in self.dropped]
+        return out
 
 
-def describe(judgements: Iterable) -> NameWords:
+def describe(judgements: Iterable, name: str | None = None) -> NameWords:
     """`Distinctiveness.judge_name` 의 결과(TokenJudgement 목록)를 응답에 실을 꼴로. 판정 값은
-    바꾸지 않는다 — 식별력 여부는 is_weak 그대로, 분류는 사유 코드에서."""
+    바꾸지 않는다 — 식별력 여부는 is_weak 그대로, 분류는 사유 코드에서. name(판정한 이름)을 넘기면
+    판정 전에 버린 낱말(dropped_words)도 담는다."""
     words: list[Word] = []
     seen: set[str] = set()
     for judgement in judgements:
@@ -157,4 +292,4 @@ def describe(judgements: Iterable) -> NameWords:
             word=judgement.token, distinctive=not weak,
             category=category(judgement.reasons) if weak else None,
             reason="·".join(judgement.reasons)))
-    return NameWords(tuple(words))
+    return NameWords(tuple(words), dropped_words(name))

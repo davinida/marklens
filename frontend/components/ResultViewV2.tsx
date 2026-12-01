@@ -33,11 +33,12 @@ import {
   showsWholeNameLine,
 } from "@/lib/descriptiveNotice";
 import { ANNOUNCE_TEXT } from "@/lib/announce";
-import { josaEulReul, josaEunNeun, josaEuroRo } from "@/lib/josa";
+import { josaEulReul, josaEunNeun, josaEuroRo, josaIGa } from "@/lib/josa";
 import {
   REFERENCE_NOTE,
   logoOnlyNoticeKind,
   splitCaveats,
+  unquote,
   type QuerySummaryInput,
 } from "@/lib/resultExtras";
 import { LogoOnlyNotice, PhotoNotice, QuerySummary } from "@/components/ResultExtras";
@@ -169,6 +170,90 @@ export function ruleTriggerLines(
   return lines;
 }
 
+/** 유형을 사용자 말로(UI 평가 P2-6) — "결합-문자요부" → "결합(글자가 중심)". 응답의 값은 그대로다. */
+export function typeLabel(type: string): string {
+  if (type === "결합-문자요부") return "결합(글자가 중심)";
+  if (type === "결합-도형요부") return "결합(그림이 중심)";
+  return type;
+}
+
+/** 유형을 정한 곳 — 로고에서 판정·직접 고름(입력이 없어 정한 기본값은 따로 말하지 않는다). */
+export function typeSourceLabel(source: string): string | null {
+  if (source === "ocr") return "로고에서 판정";
+  if (source === "user") return "직접 고름";
+  return null;
+}
+
+// 후보 카드를 펼치지 않아도 보이는 한 줄 근거(UI 평가 P0-1) — 축 값이 이만큼 이상인 표장 축을 "비슷해요"로
+// 말한다. 판정이 아니라 축 값을 읽어 주는 것이다(등급은 근거 축·규칙 사유가 말한다).
+export const BASIS_MIN = 0.5;
+const BASIS_WORD: Record<"x1" | "x2_text" | "x2_img" | "x3", string> = {
+  x1: "발음",
+  x2_text: "철자",
+  x2_img: "로고",
+  x3: "뜻",
+};
+const BASIS_ORDER = ["x1", "x2_text", "x2_img", "x3"] as const;
+
+/**
+ * "발음만 비슷해요" · "발음·뜻이 비슷해요" · "로고가 비슷해요" — 견준 표장 축(호칭·철자·로고·뜻) 가운데
+ * BASIS_MIN 이상인 것(발음·철자·로고·뜻 순서). 견준 축이 둘 이상인데 하나만 넘으면 "…만". 넘는 축이
+ * 없으면 null.
+ */
+export function candidateBasisLine(axes: SearchV2Candidate["axes"]): string | null {
+  const compared = BASIS_ORDER.filter((key) => axes[key] !== null);
+  const similar = compared.filter((key) => (axes[key] as number) >= BASIS_MIN);
+  if (!similar.length) return null;
+  const words = similar.map((key) => BASIS_WORD[key]);
+  if (similar.length === 1 && compared.length > 1) return `${words[0]}만 비슷해요`;
+  const joined = words.join("·");
+  return `${joined}${josaIGa(joined)} 비슷해요`;
+}
+
+/** 축 값 칩의 진하기(UI 평가 P2-8) — 높은 축만 눈에 띄게. */
+export function axisLevel(value: number): "high" | "mid" | "low" {
+  if (value >= 0.8) return "high";
+  return value >= 0.5 ? "mid" : "low";
+}
+const AXIS_LEVEL_CLASS: Record<"high" | "mid" | "low", string> = {
+  high: "bg-blue-dark text-white",
+  mid: "bg-blue-bg text-blue-dark",
+  low: "bg-low-bg text-sub",
+};
+
+/** 근거 막대 옆의 크기 말(UI 평가 P1-12) — 근거 가운데 그 축의 몫. */
+export function contributionSizeWord(share: number): string {
+  if (share >= 50) return "크게";
+  return share >= 20 ? "어느 정도" : "조금";
+}
+
+// 규칙이 그 축을 써서 등급을 정한다 — 그 축은 기여(점수에 보탠 몫)가 0 이어도 "점수에 보태지 않음" 목록에서
+// 뺀다(단독 규칙·도형 규칙·로고 바닥·업종 하한·업종 상한). 로고 바닥의 규칙 코드는 nameless_floor(계약 v2 §2-4
+// 6항 — 계수 JSON 의 표시 이름은 logo_floor, 둘 다 받는다).
+const RULE_TRIGGER_AXIS: Record<string, "X1" | "X2" | "X3" | "X4"> = {
+  standalone_x1: "X1",
+  standalone_x2_text: "X2",
+  standalone_x3: "X3",
+  figure_x2_img: "X2",
+  nameless_floor: "X2",
+  logo_floor: "X2",
+  goods_floor: "X4",
+  goods_floor_named: "X4",
+  goods_cap: "X4",
+};
+
+/**
+ * 근거 막대 아래 "점수에 보태지 않음" 목록에 넣을 축 — 기여가 0 이고, 그 카드의 규칙이 쓰지 않은 축. 요부(식별력)는
+ * 넣지 않는다(무엇을 뺐는지는 뺀 낱말 줄이 따로 말한다).
+ */
+export function unscoredAxes(risk: SearchV2Candidate["risk"]): ("X1" | "X2" | "X3" | "X4")[] {
+  const used = new Set(risk.rule_triggers.map((trigger) => RULE_TRIGGER_AXIS[trigger]));
+  return (["X1", "X2", "X3", "X4"] as const).filter(
+    (key) => (risk.contributions[key] ?? 0) === 0 && !used.has(key),
+  );
+}
+export const UNSCORED_LABEL = "점수에 보태지 않음";
+
 /** 유형 고치기 버튼의 글자 — "문자로 고치기"·"도형으로 고치기"·"결합으로 고치기". */
 export function retypeLabel(type: string): string {
   return `${type}${josaEuroRo(type)} 고치기`;
@@ -205,16 +290,51 @@ export function thresholdsFor(
 
 const SCALE_GRADES: SearchV2Grade[] = ["안전", "주의", "검토 권장", "위험"];
 
+const SCALE_LABEL_FONT = 11; // 눈금 아래 등급 이름의 글자 크기(px)
+const SCALE_LABEL_GAP = 6; // 이름 사이 최소 간격(px)
+
+/** 등급 이름의 대략 폭(px) — 한글은 글자 크기만큼, 띄어쓰기는 0.3배. */
+function scaleLabelWidth(text: string): number {
+  return Array.from(text).reduce(
+    (sum, ch) => sum + (ch === " " ? SCALE_LABEL_FONT * 0.3 : SCALE_LABEL_FONT),
+    0,
+  );
+}
+
+/**
+ * 눈금 아래 등급 이름의 왼쪽 끝(px) — 구간 가운데에 두되, 구간이 좁아 이웃 이름과 겹치면 옆으로 밀고
+ * 눈금 밖으로 나가지 않게 한다(UI 평가 P1-12).
+ */
+export function scaleLabelLefts(
+  bands: { grade: string; start: number; end: number }[],
+  width: number,
+): number[] {
+  const widths = bands.map((band) => scaleLabelWidth(band.grade));
+  const lefts = bands.map((band, i) => ((band.start + band.end) / 2) * width - widths[i] / 2);
+  for (let i = 0; i < lefts.length; i += 1) {
+    const floor = i === 0 ? 0 : lefts[i - 1] + widths[i - 1] + SCALE_LABEL_GAP;
+    lefts[i] = Math.max(lefts[i], floor);
+  }
+  for (let i = lefts.length - 1; i >= 0; i -= 1) {
+    const ceiling = i === lefts.length - 1 ? width : lefts[i + 1] - SCALE_LABEL_GAP;
+    lefts[i] = Math.min(lefts[i], ceiling - widths[i]);
+  }
+  return lefts.map((left) => Math.max(0, left));
+}
+
 /** 등급 눈금(§4-4) — 구간 폭은 그 판단의 하한. 하한이 null 인 등급은 위험도로는 닿지 않아 구간이
- *  없다. 이름 있는 판단만 위험도 위치(표식)를 보인다. */
+ *  없다. 이름 있는 판단만 위험도 위치(표식)를 보인다. 아래에 구간마다 등급 이름(지금 등급은 굵게). */
 function GradeScale({
   cuts,
   grade,
   prob,
+  width = 240,
 }: {
   cuts: GradeCuts;
   grade: SearchV2Grade;
   prob: number | null;
+  /** 눈금 폭(px) — 이름 자리를 이 폭으로 계산한다(좁은 화면에서는 줄어들 수 있다). */
+  width?: number;
 }) {
   const bands: { grade: SearchV2Grade; start: number; end: number }[] = [];
   let start = 0;
@@ -228,30 +348,48 @@ function GradeScale({
   }
   bands.push({ grade: current, start, end: 1 });
   const label = bands.map((band) => band.grade).join(" · ");
+  const lefts = scaleLabelLefts(bands, width);
   return (
-    <div data-testid="grade-scale" className="relative mt-2 h-2 w-full max-w-[240px]">
-      <div
-        className="flex h-full w-full overflow-hidden rounded-full"
-        role="img"
-        aria-label={`등급 눈금: ${label}${grade ? ` — 지금 ${grade}` : ""}`}
-      >
-        {bands.map((band) => (
+    <div className="mt-2 max-w-full" style={{ width }}>
+      <div data-testid="grade-scale" className="relative h-2 w-full">
+        <div
+          className="flex h-full w-full overflow-hidden rounded-full"
+          role="img"
+          aria-label={`등급 눈금: ${label}${grade ? ` — 지금 ${grade}` : ""}`}
+        >
+          {bands.map((band) => (
+            <span
+              key={band.grade}
+              data-grade={band.grade}
+              className={`h-full ${GRADE_VIEW[band.grade].bar} ${band.grade === grade ? "" : "opacity-30"}`}
+              style={{ width: `${Math.max(0, band.end - band.start) * 100}%` }}
+            />
+          ))}
+        </div>
+        {prob !== null && (
+          <span
+            data-testid="grade-scale-marker"
+            aria-hidden
+            className="absolute -top-0.5 h-3 w-0.5 rounded-full bg-ink"
+            style={{ left: `${Math.min(1, Math.max(0, prob)) * 100}%` }}
+          />
+        )}
+      </div>
+      {/* 화면 낭독기는 위 눈금의 이름(aria-label)으로 읽는다 — 여기는 눈으로 보는 이름 */}
+      <div aria-hidden data-testid="grade-scale-labels" className="relative mt-1 h-4">
+        {bands.map((band, i) => (
           <span
             key={band.grade}
             data-grade={band.grade}
-            className={`h-full ${GRADE_VIEW[band.grade].bar} ${band.grade === grade ? "" : "opacity-30"}`}
-            style={{ width: `${Math.max(0, band.end - band.start) * 100}%` }}
-          />
+            className={`absolute top-0 whitespace-nowrap text-[11px] leading-4 ${
+              band.grade === grade ? `font-extrabold ${GRADE_VIEW[band.grade].text}` : "text-sub"
+            }`}
+            style={{ left: `${(lefts[i] / width) * 100}%` }}
+          >
+            {band.grade}
+          </span>
         ))}
       </div>
-      {prob !== null && (
-        <span
-          data-testid="grade-scale-marker"
-          aria-hidden
-          className="absolute -top-0.5 h-3 w-0.5 rounded-full bg-ink"
-          style={{ left: `${Math.min(1, Math.max(0, prob)) * 100}%` }}
-        />
-      )}
     </div>
   );
 }
@@ -271,6 +409,29 @@ const REASON_PHRASES: [prefix: string, phrase: string][] = [
   ["일반어", "흔한 말"],
   ["다수 등록", "흔한 말"],
 ];
+
+// "뺀 까닭 자세히"에 보일 사유 말(UI 평가 P2-6 — 사유 원문 "zipf·A=8·N=9" 같은 내부 값은 보이지 않는다)
+const REASON_DETAIL_PHRASES: [prefix: string, phrase: string][] = [
+  ["1호 보통명칭", "상품 이름"],
+  ["3호 기술적 표장", "상품을 설명하는 말"],
+  ["4호 지명", "지역 이름"],
+  ["5호 흔한 성", "흔한 성"],
+  ["6호 간단 표장", "짧고 흔한 글자"],
+  ["일반어", "여러 상표에 흔히 쓰이는 말"],
+  ["다수 등록", "여러 상표에 흔히 쓰이는 말"],
+  ["회사 형태", "회사 형태"],
+];
+
+/** 사유 원문(· 로 이은 것) → 사용자 말(겹치는 말은 한 번, 원문 순서). */
+export function reasonDetail(reason: string): string {
+  const phrases: string[] = [];
+  for (const item of reason.split("·")) {
+    const found = REASON_DETAIL_PHRASES.find(([prefix]) => item.trim().startsWith(prefix));
+    const phrase = found ? found[1] : "누구나 쓰는 말";
+    if (!phrases.includes(phrase)) phrases.push(phrase);
+  }
+  return phrases.join(", ");
+}
 
 function reasonPhrase(reason: string): string {
   const first = reason.split("·")[0] ?? reason;
@@ -361,27 +522,41 @@ function TrademarkImageV2({
   );
 }
 
+/** 비교하지 않은 축 한 줄(UI 평가 P2-7 — 그 전에는 "정보 없음" 칩이 축마다). */
+export function missingAxesLine(axes: SearchV2Candidate["axes"]): string | null {
+  const missing = AXIS_VALUE_ORDER.filter((key) => axes[key] === null);
+  return missing.length ? `비교하지 않은 축 — ${missing.map((key) => AXIS_VALUE_LABEL[key]).join("·")}` : null;
+}
+
 function AxisValues({ axes }: { axes: SearchV2Candidate["axes"] }) {
   const present = AXIS_VALUE_ORDER.filter((key) => axes[key] !== null);
-  const missing = AXIS_VALUE_ORDER.filter((key) => axes[key] === null);
-  const ordered = [...present, ...missing];
+  const missing = missingAxesLine(axes);
 
   return (
-    <ul className="flex flex-wrap gap-1.5" aria-label="축별 원점수">
-      {ordered.map((key) => {
-        const value = axes[key];
-        return (
-          <li
-            key={key}
-            className={`rounded-full px-2.5 py-1 text-[11px] font-bold tnum ${
-              value === null ? "bg-low-bg text-sub" : "bg-blue-bg text-blue-dark"
-            }`}
-          >
-            {AXIS_VALUE_LABEL[key]} {value === null ? "정보 없음" : `${toPercent(value)}%`}
-          </li>
-        );
-      })}
-    </ul>
+    <>
+      {present.length > 0 && (
+        <ul className="flex flex-wrap gap-1.5" aria-label="축별 원점수">
+          {present.map((key) => {
+            const value = axes[key] as number;
+            const level = axisLevel(value);
+            return (
+              <li
+                key={key}
+                data-level={level}
+                className={`rounded-full px-2.5 py-1 text-[11px] font-bold tnum ${AXIS_LEVEL_CLASS[level]}`}
+              >
+                {AXIS_VALUE_LABEL[key]} {toPercent(value)}%
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {missing && (
+        <span data-testid="axes-missing" className="mt-1 block text-[11px] text-sub">
+          {missing}
+        </span>
+      )}
+    </>
   );
 }
 
@@ -392,6 +567,7 @@ function ContributionBars({ risk }: { risk: SearchV2Candidate["risk"] }) {
   }));
   const positive = entries.filter((entry) => entry.value > 0).sort((a, b) => b.value - a.value);
   const negative = entries.filter((entry) => entry.value < 0);
+  const unscored = unscoredAxes(risk);
   const positiveSum = positive.reduce((sum, entry) => sum + entry.value, 0);
 
   if (!positive.length && !negative.length) {
@@ -404,7 +580,10 @@ function ContributionBars({ risk }: { risk: SearchV2Candidate["risk"] }) {
         {positive.map((entry) => {
           const width = positiveSum > 0 ? Math.round((entry.value / positiveSum) * 100) : 0;
           return (
-            <li key={entry.key} className="grid grid-cols-[86px_minmax(0,1fr)] items-center gap-2">
+            <li
+              key={entry.key}
+              className="grid grid-cols-[86px_minmax(0,1fr)_64px] items-center gap-2"
+            >
               <span className="text-[11px] font-semibold text-ink">
                 {CONTRIBUTION_LABEL[entry.key]}
               </span>
@@ -419,10 +598,18 @@ function ContributionBars({ risk }: { risk: SearchV2Candidate["risk"] }) {
                   style={{ width: `${Math.max(width, 3)}%` }}
                 />
               </span>
+              <span aria-hidden data-testid="contribution-size" className="text-[11px] text-sub">
+                {contributionSizeWord(width)}
+              </span>
             </li>
           );
         })}
       </ul>
+      {unscored.length > 0 && (
+        <p data-testid="contribution-unused" className="mt-1.5 text-[11px] text-sub">
+          {UNSCORED_LABEL} — {unscored.map((key) => CONTRIBUTION_LABEL[key]).join("·")}
+        </p>
+      )}
       {negative.length > 0 && (
         <details className="mt-2">
           <summary className="cursor-pointer text-[10.5px] font-semibold text-sub">
@@ -431,7 +618,7 @@ function ContributionBars({ risk }: { risk: SearchV2Candidate["risk"] }) {
           <ul className="mt-1.5 flex flex-col gap-1 pl-1">
             {negative.map((entry) => (
               <li key={entry.key} className="text-[10.5px] text-sub">
-                {CONTRIBUTION_LABEL[entry.key]} ({entry.value.toFixed(2)})
+                {CONTRIBUTION_LABEL[entry.key]}
               </li>
             ))}
           </ul>
@@ -460,10 +647,8 @@ function CandidateCard({
   const nameless = isNamelessPattern(candidate.risk.pattern);
   const name = candidate.title ?? "이름 미등록 상표";
   const sentences = buildSalientSentences(candidate.salient, hasQueryName);
-  // §4-2: 제외 사유 원문(removed[].reason 그대로)은 툴팁과 "자세히" 토글로
-  const reasonTitle = candidate.salient.removed
-    .map((item) => `${item.token}: ${item.reason}`)
-    .join("\n");
+  // 펼치지 않아도 보이는 한 줄 근거(UI 평가 P0-1) — 견준 표장 축 가운데 높은 것
+  const basis = candidateBasisLine(candidate.axes);
   // §4-8: 업종은 다르지만 표장이 닮은 후보 — "업종 다름" 표시와 설명 한 줄(엔진이 정한 값 그대로)
   const crossGoodsText = crossGoodsLine(candidate);
   // §4-1: 규칙 사유 — 최종 등급과 어긋나지 않는 문장만("업종 다름" 표시가 있으면 업종 상한 줄은 숨김)
@@ -528,6 +713,14 @@ function CandidateCard({
             <span className="mt-2 block">
               <AxisValues axes={candidate.axes} />
             </span>
+            {basis && (
+              <span
+                data-testid="candidate-basis"
+                className="mt-1.5 block text-[11.5px] font-semibold text-ink"
+              >
+                {basis}
+              </span>
+            )}
             {crossGoodsText && (
               <span
                 data-testid="candidate-cross-goods-line"
@@ -595,11 +788,7 @@ function CandidateCard({
               {sentences.length > 0 && (
                 <ul className="mt-3 flex flex-col gap-1">
                   {sentences.map((sentence) => (
-                    <li
-                      key={sentence}
-                      title={reasonTitle || undefined}
-                      className="text-[11.5px] leading-relaxed text-sub"
-                    >
+                    <li key={sentence} className="text-[11.5px] leading-relaxed text-sub">
                       {sentence}
                     </li>
                   ))}
@@ -610,10 +799,10 @@ function CandidateCard({
                   <summary className="cursor-pointer text-[10.5px] font-semibold text-sub">
                     뺀 까닭 자세히
                   </summary>
-                  <ul className="mt-1 flex flex-col gap-0.5 pl-1" aria-label="뺀 낱말의 사유 원문">
+                  <ul className="mt-1 flex flex-col gap-0.5 pl-1" aria-label="뺀 낱말과 까닭">
                     {candidate.salient.removed.map((item) => (
                       <li key={`${item.side}:${item.token}`} className="text-[10.5px] text-sub">
-                        &apos;{item.token}&apos;({SIDE_LABEL[item.side]}) — {item.reason}
+                        &apos;{item.token}&apos;({SIDE_LABEL[item.side]}) — {reasonDetail(item.reason)}
                       </li>
                     ))}
                   </ul>
@@ -624,12 +813,21 @@ function CandidateCard({
                   {FIGURE_CAVEAT_TEXT}
                 </p>
               )}
-              {candidate.goods.codes.length > 0 && (
-                <p className="mt-3 text-[11px] text-sub">
-                  지정상품(업종) 유사군 {candidate.goods.codes.join(", ")}
-                  {candidate.goods.jaccard !== null &&
-                    ` (겹침 ${toPercent(candidate.goods.jaccard)}%)`}
+              {candidate.goods.jaccard !== null && (
+                <p data-testid="candidate-goods-overlap" className="mt-3 text-[11px] text-sub">
+                  업종 겹침 {toPercent(candidate.goods.jaccard)}%
                 </p>
+              )}
+              {candidate.goods.codes.length > 0 && (
+                // 유사군 코드는 내부 값이라 접어 둔다(UI 평가 P2-6) — 펼치면 코드 그대로
+                <details className={candidate.goods.jaccard !== null ? "mt-1" : "mt-3"}>
+                  <summary className="cursor-pointer text-[10.5px] font-semibold text-sub">
+                    이 상표의 유사군 코드 보기
+                  </summary>
+                  <p className="mt-1 break-words pl-1 text-[10.5px] text-sub tnum">
+                    {candidate.goods.codes.join(", ")}
+                  </p>
+                </details>
               )}
             </div>
           </div>
@@ -712,6 +910,7 @@ export default function ResultViewV2({
   onUseSuggestedName,
   query,
   onAddName,
+  onRetryLogo,
 }: {
   result: SearchV2Response;
   queryPreview: string | null;
@@ -731,6 +930,8 @@ export default function ResultViewV2({
   /** 로고만 넣은 검색의 "이름 넣고 다시 확인하기" — 입력 화면으로 돌아가 이름 칸에 포커스(글자가 오면
    *  이름 칸에 채운다). 로고·업종·고친 유형은 유지한다. */
   onAddName?: (name: string | null) => void;
+  /** 사진 안내의 "로고 파일로 다시 하기" — 이름·업종은 그대로, 사진만 비우고 로고 고르기로. */
+  onRetryLogo?: () => void;
 }) {
   const { overall, candidates, meta } = result;
   const view = overall.grade ? GRADE_VIEW[overall.grade] : null;
@@ -786,7 +987,7 @@ export default function ResultViewV2({
         </p>
       )}
       {famousAfterNotice && famousBanner}
-      {photoNotice && <PhotoNotice text={photoNotice} />}
+      {photoNotice && <PhotoNotice text={photoNotice} onRetryLogo={onRetryLogo} />}
       {logoOnlyKind && (
         <LogoOnlyNotice
           kind={logoOnlyKind}
@@ -795,57 +996,73 @@ export default function ResultViewV2({
         />
       )}
       {query && <QuerySummary query={query} />}
+      {/* 결과 머리(UI 평가 P1-6) — 등급·위험도를 크게, 넓은 화면(1400px 이상)에서는 두 칸(왼쪽 등급·숫자·눈금,
+          오른쪽 설명). 다른 카드와 달리 등장 움직임 없이 바로 보인다(P3-3). */}
       <section
         aria-labelledby={overallHeadingId}
-        className={`rounded-lg border p-5 ${view ? `${view.border} ${view.bg}` : "border-line bg-card"}`}
+        data-testid="overall-card"
+        className={`rounded-lg border p-5 min-[1400px]:p-7 ${view ? `${view.border} ${view.bg}` : "border-line bg-card"}`}
       >
         <h2 id={overallHeadingId} className="sr-only">
           전체 등급
         </h2>
-        <div className="flex items-start gap-4">
-          {queryPreview && (
-            // eslint-disable-next-line @next/next/no-img-element -- local blob preview
-            <img
-              src={queryPreview}
-              alt="업로드한 로고 미리보기"
-              className="h-16 w-16 shrink-0 rounded-md border border-line bg-white object-contain"
-            />
-          )}
-          <div className="min-w-0 flex-1">
-            {overall.grade ? (
-              <>
-                <span className="flex flex-wrap items-center gap-2">
+        <div className="grid gap-4 min-[1400px]:grid-cols-[minmax(0,340px)_minmax(0,1fr)] min-[1400px]:gap-8">
+          <div className="min-w-0">
+            <div className="flex items-center gap-4">
+              {queryPreview && (
+                // eslint-disable-next-line @next/next/no-img-element -- local blob preview
+                <img
+                  src={queryPreview}
+                  alt="업로드한 로고 미리보기"
+                  className="h-16 w-16 shrink-0 rounded-md border border-line bg-white object-contain"
+                />
+              )}
+              {overall.grade ? (
+                <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
                   <span
                     data-testid="overall-grade"
-                    className={`inline-block rounded-full px-3 py-1 text-[13px] font-extrabold ${view!.pill}`}
+                    className={`inline-block rounded-full px-4 py-1 text-[28px] font-extrabold leading-tight min-[1400px]:text-[32px] ${view!.pill}`}
                   >
                     {overall.grade}
                   </span>
                   {overall.prob !== null && !overallNameless && !famousFloor && (
                     <span
                       data-testid="overall-prob"
-                      className={`tnum text-[13px] font-extrabold ${view!.text}`}
+                      className={`tnum text-[28px] font-extrabold leading-tight min-[1400px]:text-[32px] ${view!.text}`}
                     >
-                      위험도 {toPercent(overall.prob)}%
+                      <span className="text-[15px] font-bold min-[1400px]:text-[17px]">위험도</span>{" "}
+                      {toPercent(overall.prob)}%
                     </span>
                   )}
                 </span>
-                {!famousFloor && (
-                  <GradeScale
-                    cuts={thresholdsFor(meta, overall.pattern)}
-                    grade={overall.grade}
-                    prob={overallNameless ? null : overall.prob}
-                  />
-                )}
+              ) : (
+                <span className="inline-block rounded-full bg-low-bg px-3 py-1 text-[13px] font-extrabold text-sub">
+                  비교할 후보가 없어요
+                </span>
+              )}
+            </div>
+            {overall.grade && !famousFloor && (
+              <GradeScale
+                cuts={thresholdsFor(meta, overall.pattern)}
+                grade={overall.grade}
+                prob={overallNameless ? null : overall.prob}
+                width={280}
+              />
+            )}
+          </div>
+
+          <div className="min-w-0">
+            {overall.grade && (
+              <>
                 {famousFloor ? (
                   <p
                     data-testid="famous-floor-reason"
-                    className={`mt-2 text-[13px] font-semibold ${view!.text}`}
+                    className={`text-[14px] font-semibold min-[1400px]:text-[15px] ${view!.text}`}
                   >
                     {famousFloorReason(result.famous, overall.grade)}
                   </p>
                 ) : (
-                  <p className={`mt-2 text-[13px] font-semibold ${view!.text}`}>
+                  <p className={`text-[14px] font-semibold min-[1400px]:text-[15px] ${view!.text}`}>
                     {gradeDescription(overall.grade, logoOnly)}
                   </p>
                 )}
@@ -871,16 +1088,16 @@ export default function ResultViewV2({
                   </p>
                 )}
               </>
-            ) : (
-              <span className="inline-block rounded-full bg-low-bg px-3 py-1 text-[13px] font-extrabold text-sub">
-                비교할 후보가 없어요
-              </span>
             )}
 
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              <span className="rounded-full bg-card px-2.5 py-1 text-[11px] font-semibold text-sub">
-                유형: {overall.query_type.type}
-                {overall.query_type.source === "ocr" && "(로고에서 판정)"}
+            <div className={`${overall.grade ? "mt-3 " : ""}flex flex-wrap items-center gap-2`}>
+              <span
+                data-testid="query-type"
+                className="rounded-full bg-card px-2.5 py-1 text-[11px] font-semibold text-sub"
+              >
+                유형: {typeLabel(overall.query_type.type)}
+                {typeSourceLabel(overall.query_type.source) &&
+                  ` · ${typeSourceLabel(overall.query_type.source)}`}
               </span>
               {onRetypeTo && (
                 <div className="flex gap-1">
@@ -915,8 +1132,8 @@ export default function ResultViewV2({
             {logoOnlyKind === null && overall.query_type.suggested_name && onUseSuggestedName && (
               <div className="mt-3 flex flex-wrap items-center gap-2 rounded-md bg-card px-3 py-2">
                 <span className="text-[11.5px] text-sub">
-                  로고에서 &apos;{overall.query_type.suggested_name}&apos;
-                  {josaEulReul(overall.query_type.suggested_name)} 읽었어요
+                  로고에서 &apos;{unquote(overall.query_type.suggested_name)}&apos;
+                  {josaEulReul(unquote(overall.query_type.suggested_name))} 읽었어요
                 </span>
                 <button
                   type="button"

@@ -11,6 +11,7 @@ import SearchForm, {
 } from "@/components/SearchForm";
 import { ANNOUNCE_TEXT, moveFocus, resultAnnouncement, type FocusTarget } from "@/lib/announce";
 import { searchV2, type SearchV2Response } from "@/lib/api";
+import { loadingKind } from "@/lib/loading";
 import { useObjectUrl } from "@/lib/useObjectUrl";
 
 type Phase =
@@ -122,6 +123,16 @@ export default function Home() {
     setPhase({ name: "idle" });
   }, [cancelCurrentRequest]);
 
+  // 사진 안내의 "로고 파일로 다시 하기"(UI 평가 P1-10) — 이름·업종은 그대로 두고 올린 사진만 비운 채 입력
+  // 화면으로 돌아가 로고 고르기 버튼에 포커스를 둔다. 바로 다시 검색하지 않는다.
+  const retryWithLogo = useCallback(() => {
+    cancelCurrentRequest();
+    focusTargetRef.current = "logo";
+    setDraft((current) => (current ? { ...current, file: null, typeOverride: null } : current));
+    setAnnouncement("");
+    setPhase({ name: "idle" });
+  }, [cancelCurrentRequest]);
+
   // 결과 화면의 "다른 로고 비교하기" — 처음 상태의 입력 화면으로 돌아가 로고 고르기 버튼에 포커스를 둔다.
   const resetToLogo = useCallback(() => {
     focusTargetRef.current = "logo";
@@ -202,7 +213,11 @@ export default function Home() {
 
       <main
         className={`mx-auto w-full flex-1 px-4 pb-16 pt-4 transition-[max-width] ${
-          phase.name === "result" ? "max-w-[1080px]" : "max-w-[560px]"
+          phase.name === "result"
+            ? "max-w-[1080px]"
+            : phase.name === "idle"
+              ? "max-w-[560px] min-[1400px]:max-w-[1080px]"
+              : "max-w-[560px]"
         }`}
       >
         {/* 화면 낭독기용 알림(§4-10) — 화면에는 보이지 않는다. 화면이 바뀌어도 이 줄은 그대로 남아 있어야 읽힌다. */}
@@ -219,7 +234,14 @@ export default function Home() {
           <SearchForm onSubmit={runSearch} initialValue={draft} />
         )}
         {phase.name === "loading" && (
-          <LoadingView queryPreview={queryPreview} onCancel={edit} />
+          <LoadingView
+            queryPreview={queryPreview}
+            onCancel={edit}
+            kind={loadingKind({
+              hasImage: Boolean(draft?.file),
+              hasName: Boolean(draft?.markName),
+            })}
+          />
         )}
         {phase.name === "result" && (
           <ResultViewV2
@@ -232,6 +254,7 @@ export default function Home() {
             onRetypeTo={retypeTo}
             onUseSuggestedName={useSuggestedName}
             onAddName={addName}
+            onRetryLogo={retryWithLogo}
             query={
               draft
                 ? {

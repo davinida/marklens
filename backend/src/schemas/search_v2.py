@@ -165,6 +165,11 @@ class NameWord(ContractModel):
     reason: str  # 엔진의 사유 원문("·" 로 이음 — salient.removed[].reason 과 같은 꼴)
 
 
+class DroppedWord(ContractModel):
+    word: str  # X1 정규화의 꼴(소문자·NFKC; 회사표시 기호는 "(주)" 꼴)
+    kind: Literal["회사 형태", "부가어", "영문 기능어", "한자", "다른 글자", "기호"]
+
+
 class NameWords(ContractModel):
     """질의 이름의 낱말별 식별력(계약 v2 §2-7) — 이름이 있는 질의만 싣는다. 질의의 이름과 질의의
     업종만으로 본 판정이다(후보와 견줄 때의 쌍별 결과는 candidates[].salient)."""
@@ -176,6 +181,11 @@ class NameWords(ContractModel):
     # 업종을 고르지 않은 질의에서 어느 업종의 1호·3호 목록에 오른 낱말(이름 순서) — 있을 때만
     # 싣는다(2026-11-30, 화면의 업종 안내 한 줄)
     goods_words: list[str] | None = None
+    # 일곱째부터의 낱말(words 와 같은 꼴) — 그런 낱말이 있을 때만
+    # (2026-12-01, 화면의 "외 N개" 펼치기)
+    more_words: list[NameWord] | None = None
+    # 판정 전에 버린 낱말(이름 순서) — 있을 때만(2026-12-01, 화면의 "뺀 낱말")
+    dropped: list[DroppedWord] | None = None
 
 
 class GradeThresholds(ContractModel):

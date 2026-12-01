@@ -39,11 +39,13 @@ describe("PhoneticMatchesSection", () => {
     expect(
       screen.getByRole("heading", { name: "발음이 비슷한 등록상표" }),
     ).toBeVisible();
-    expect(screen.getByText("X1 호칭(발음) 유사도 · DB 947건 대상 · 참고 정보")).toBeVisible();
+    // 축 코드(X1)·출원번호는 내부 값이라 보이지 않는다(UI 평가 P2-4)
+    expect(screen.getByText("발음 유사도 · 등록상표 947건과 비교 · 참고 정보")).toBeVisible();
     expect(screen.getByText("스타벅스")).toBeVisible();
     expect(screen.getByText("96.3%")).toBeVisible();
     expect(screen.getByText("70%")).toBeVisible();
-    expect(screen.getByText(/4020210000001/)).toBeVisible();
+    expect(screen.queryByText(/4020210000001/)).not.toBeInTheDocument();
+    expect(screen.getByText("스타벅스 코포레이션 · 제 43류")).toBeVisible();
     expect(screen.getByRole("img", { name: "스타벅스 등록상표" })).toHaveAttribute(
       "src",
       "/api/images/4020210000001.png",

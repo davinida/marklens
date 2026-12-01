@@ -16,6 +16,17 @@ import type {
   NameCheckResult,
 } from "@/lib/contracts";
 
+/** 확인 시각을 사람이 읽는 꼴로(UI 평가 P2-4 — ISO 시각 대신) — "2026-12-01 14:03"(이 컴퓨터의 시간대).
+ *  읽을 수 없는 값이면 그대로. */
+export function formatCheckedAt(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(
+    date.getHours(),
+  )}:${pad(date.getMinutes())}`;
+}
+
 function statusTone(status: string): string {
   if (status.includes("등록")) return "bg-caution";
   if (status.includes("출원") || status.includes("공고")) return "bg-review";
@@ -260,6 +271,9 @@ export default function NameCheckPanel({
 }) {
   const resultKey = `${result.normalizedName}-${result.checkedAt ?? "latest"}`;
   const [display, setDisplay] = useState({ key: resultKey, count: 6 });
+  // 처음에는 요약 한 줄만 — 건수 표·확인 범위·상태 분포·후보 목록은 "자세히 보기"로(UI 평가 P2-4)
+  const [open, setOpen] = useState(false);
+  const detailsId = useId();
   const visibleCount = display.key === resultKey ? display.count : 6;
   const visibleCandidates = result.candidates.slice(0, visibleCount);
   const remainingCandidates = Math.max(
@@ -337,107 +351,146 @@ export default function NameCheckPanel({
         </p>
       )}
 
-      <dl className={`${incomplete ? "mt-3" : "mt-4"} grid grid-cols-2 gap-px border border-line bg-line text-center sm:grid-cols-4`}>
-        <CountMetric
-          label="동일 상표 이름 등록"
-          count={result.exactRegisteredCount}
-          lowerBound={incomplete}
-          tone={
-            result.exactRegisteredCount > 0
-              ? "text-caution-deep"
-              : incomplete
-                ? "text-review-deep"
-                : "text-safe-deep"
-          }
-        />
-        <CountMetric
-          label="동일 상표 이름 전체"
-          count={result.exactTitleCount}
-          lowerBound={incomplete}
-          tone={incomplete ? "text-review-deep" : "text-ink"}
-        />
-        <CountMetric
-          label="등록 상태 후보"
-          count={result.similarCount}
-          lowerBound={incomplete}
-          tone={result.similarCount > 0 || incomplete ? "text-review-deep" : "text-ink"}
-        />
-        <CountMetric
-          label="전체 검색"
-          count={result.totalFound}
-          tone="text-blue-dark"
-        />
-      </dl>
-
-      <div className="mt-3">
-        <div className="flex items-center justify-between gap-3 text-[10.5px] text-sub">
-          <span className="max-w-[65%] truncate">확인 이름 · {result.normalizedName}</span>
-          <span className="shrink-0 tnum">
-            {inspected}/{result.totalFound}건 확인
+      <p
+        data-testid="name-check-summary"
+        className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-[12px] leading-relaxed text-sub"
+      >
+        {[
+          ["동일 상표 이름 등록", result.exactRegisteredCount, incomplete],
+          ["동일 상표 이름 전체", result.exactTitleCount, incomplete],
+          ["등록 상태 후보", result.similarCount, incomplete],
+          ["전체 검색", result.totalFound, false],
+        ].map(([label, count, lower]) => (
+          <span key={label as string} className="whitespace-nowrap">
+            <span>{label as string}</span>{" "}
+            <strong className="font-bold text-ink tnum">
+              {lower && (count as number) > 0 ? "최소 " : ""}
+              {count as number}건
+            </strong>
           </span>
-        </div>
-        <div
-          role="progressbar"
-          aria-label="상표 이름 검색 범위"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={coveragePercent}
-          className="mt-1.5 h-2 overflow-hidden rounded-sm bg-low-bg"
-        >
-          <span
-            className="block h-full bg-blue-dark"
-            style={{ width: `${coveragePercent}%` }}
-          />
-        </div>
-      </div>
-
-      <StatusDistribution counts={result.statusCounts} partial={incomplete} />
-
-      {result.candidatesTruncated && (
-        <p className="mt-3 border-l-2 border-review bg-review-bg px-3 py-2 text-[11px] font-semibold leading-relaxed text-review-text">
-          후보 상세는 응답 크기 제한으로 {result.candidatesReturned}건만 제공됐어요. 전체 검색
-          건수와 상태 분포를 함께 확인해 주세요.
-        </p>
-      )}
-
-      {result.candidates.length > 0 ? (
-        <div className="mt-4 border-t border-line pt-4">
-          <div className="flex items-center justify-between gap-3">
-            <h4 className="text-[12px] font-extrabold text-ink">선행상표 후보</h4>
-            <span className="text-[10.5px] text-sub tnum">
-              {result.candidatesReturned}건 표시
-              {result.candidatesTruncated ? " · 일부" : ""}
-            </span>
-          </div>
-          <ul className="mt-2 grid gap-2">
-            {visibleCandidates.map((candidate) => (
-              <CandidateRow key={candidate.id} candidate={candidate} />
-            ))}
-          </ul>
-          {remainingCandidates > 0 && (
-            <button
-              type="button"
-              onClick={() =>
-                setDisplay({ key: resultKey, count: visibleCount + 10 })
-              }
-              className="press mt-3 flex w-full items-center justify-center gap-2 rounded-md border border-line bg-card px-4 py-2.5 text-[12px] font-bold text-blue-dark hover:bg-blue-bg"
-            >
-              <ListPlus aria-hidden size={16} />
-              후보 더 보기
-              <span className="text-sub tnum">남은 {remainingCandidates}건</span>
-            </button>
-          )}
-        </div>
-      ) : result.exactTitleCount > 0 || result.similarCount > 0 ? (
-        <p className="mt-4 border-t border-line pt-3 text-[11.5px] leading-relaxed text-sub">
-          중복 건수는 확인했지만 상세 후보 데이터가 응답에 포함되지 않았어요.
-        </p>
-      ) : null}
-
-      <p className="mt-3 text-[10.5px] text-sub">
-        {result.source}
-        {result.checkedAt ? ` · ${result.checkedAt}` : ""}
+        ))}
       </p>
+      <button
+        type="button"
+        data-testid="name-check-toggle"
+        aria-expanded={open}
+        aria-controls={detailsId}
+        onClick={() => setOpen((value) => !value)}
+        className="press mt-2 inline-flex items-center gap-1 rounded-sm text-[12px] font-bold text-blue-dark underline underline-offset-2"
+      >
+        {open ? "자세히 접기" : "자세히 보기"}
+        <ChevronDown
+          aria-hidden
+          size={14}
+          className={`transition-transform ${open ? "rotate-180" : ""}`}
+        />
+      </button>
+
+      {open && (
+        <div id={detailsId} data-testid="name-check-details">
+          <dl className={`${incomplete ? "mt-3" : "mt-4"} grid grid-cols-2 gap-px border border-line bg-line text-center sm:grid-cols-4`}>
+            <CountMetric
+              label="동일 상표 이름 등록"
+              count={result.exactRegisteredCount}
+              lowerBound={incomplete}
+              tone={
+                result.exactRegisteredCount > 0
+                  ? "text-caution-deep"
+                  : incomplete
+                    ? "text-review-deep"
+                    : "text-safe-deep"
+              }
+            />
+            <CountMetric
+              label="동일 상표 이름 전체"
+              count={result.exactTitleCount}
+              lowerBound={incomplete}
+              tone={incomplete ? "text-review-deep" : "text-ink"}
+            />
+            <CountMetric
+              label="등록 상태 후보"
+              count={result.similarCount}
+              lowerBound={incomplete}
+              tone={result.similarCount > 0 || incomplete ? "text-review-deep" : "text-ink"}
+            />
+            <CountMetric
+              label="전체 검색"
+              count={result.totalFound}
+              tone="text-blue-dark"
+            />
+          </dl>
+
+          <div className="mt-3">
+            <div className="flex items-center justify-between gap-3 text-[10.5px] text-sub">
+              <span className="max-w-[65%] truncate">확인 이름 · {result.normalizedName}</span>
+              <span className="shrink-0 tnum">
+                {inspected}/{result.totalFound}건 확인
+              </span>
+            </div>
+            <div
+              role="progressbar"
+              aria-label="상표 이름 검색 범위"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={coveragePercent}
+              className="mt-1.5 h-2 overflow-hidden rounded-sm bg-low-bg"
+            >
+              <span
+                className="block h-full bg-blue-dark"
+                style={{ width: `${coveragePercent}%` }}
+              />
+            </div>
+          </div>
+
+          <StatusDistribution counts={result.statusCounts} partial={incomplete} />
+
+          {result.candidatesTruncated && (
+            <p className="mt-3 border-l-2 border-review bg-review-bg px-3 py-2 text-[11px] font-semibold leading-relaxed text-review-text">
+              후보 상세는 응답 크기 제한으로 {result.candidatesReturned}건만 제공됐어요. 전체 검색
+              건수와 상태 분포를 함께 확인해 주세요.
+            </p>
+          )}
+
+          {result.candidates.length > 0 ? (
+            <div className="mt-4 border-t border-line pt-4">
+              <div className="flex items-center justify-between gap-3">
+                <h4 className="text-[12px] font-extrabold text-ink">선행상표 후보</h4>
+                <span className="text-[10.5px] text-sub tnum">
+                  {result.candidatesReturned}건 표시
+                  {result.candidatesTruncated ? " · 일부" : ""}
+                </span>
+              </div>
+              <ul className="mt-2 grid gap-2">
+                {visibleCandidates.map((candidate) => (
+                  <CandidateRow key={candidate.id} candidate={candidate} />
+                ))}
+              </ul>
+              {remainingCandidates > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDisplay({ key: resultKey, count: visibleCount + 10 })
+                  }
+                  className="press mt-3 flex w-full items-center justify-center gap-2 rounded-md border border-line bg-card px-4 py-2.5 text-[12px] font-bold text-blue-dark hover:bg-blue-bg"
+                >
+                  <ListPlus aria-hidden size={16} />
+                  후보 더 보기
+                  <span className="text-sub tnum">남은 {remainingCandidates}건</span>
+                </button>
+              )}
+            </div>
+          ) : result.exactTitleCount > 0 || result.similarCount > 0 ? (
+            <p className="mt-4 border-t border-line pt-3 text-[11.5px] leading-relaxed text-sub">
+              중복 건수는 확인했지만 상세 후보 데이터가 응답에 포함되지 않았어요.
+            </p>
+          ) : null}
+
+          <p className="mt-3 text-[10.5px] text-sub">
+            {result.source}
+            {result.checkedAt ? ` · ${formatCheckedAt(result.checkedAt)} 확인` : ""}
+          </p>
+        </div>
+      )}
     </div>
   );
 }

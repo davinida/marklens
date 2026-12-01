@@ -5,6 +5,7 @@ import { ChevronDown, Info, MessageSquareText, Pencil } from "lucide-react";
 import type { SearchV2Candidate, SearchV2NameWord, SearchV2NameWords } from "@/lib/contracts";
 import {
   CATEGORY_GOODS,
+  DROPPED_LABEL,
   type FamousBannerState,
   NOTICE_TEXT,
   allSmallLine,
@@ -13,8 +14,11 @@ import {
   descriptiveNoticeKind,
   displayName,
   displayWord,
+  droppedKindText,
   genericWords,
+  moreGenericWords,
   moreWordsLine,
+  moreWordsToggle,
   someGenericLine,
   tipExample,
 } from "@/lib/descriptiveNotice";
@@ -28,28 +32,86 @@ import {
 // name_words 가 없거나(이름 없는 질의·옛 서버) 식별력 없는 낱말이 없으면 아무것도 그리지 않는다.
 // 문구는 lib/descriptiveNotice.ts 에 모았다. 질의에서 온 글자는 텍스트로만 그린다.
 
-/** 낱말 목록 — "{낱말} — {분류 문구}", 싣지 않은 낱말은 "외 N개". */
+/** 낱말 한 줄 — "{낱말} — {분류 문구}". */
+function WordLine({ word, queryName }: { word: SearchV2NameWord; queryName?: string | null }) {
+  return (
+    <li className="break-words text-[12.5px] leading-relaxed text-ink">
+      <span className="font-bold">{displayWord(word.word, queryName)}</span>
+      {" — "}
+      {categoryText(word.category)}
+    </li>
+  );
+}
+
+/**
+ * 낱말 목록 — "{낱말} — {분류 문구}". 싣지 않은 낱말은 "외 N개"(응답에 그 낱말이 실려 있으면 펼쳐 볼 수
+ * 있다), 판정 전에 뺀 낱말(회사 형태·부가어·영문 기능어·한자·기호)은 끝에 "뺀 낱말"로(한계 정리 U-11).
+ */
 function WordList({
+  nameWords,
   words,
   more,
   queryName,
 }: {
+  nameWords: SearchV2NameWords;
   words: SearchV2NameWord[];
   more: number;
   queryName?: string | null;
 }) {
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreId = useId();
+  const extra = moreGenericWords(nameWords);
+  const expandable = more > 0 && extra.length === more;
+  const dropped = nameWords.dropped ?? [];
   return (
     <ul data-testid="descriptive-words" className="mt-2 flex flex-col gap-1">
       {words.map((word) => (
-        <li key={word.word} className="break-words text-[12.5px] leading-relaxed text-ink">
-          <span className="font-bold">{displayWord(word.word, queryName)}</span>
-          {" — "}
-          {categoryText(word.category)}
-        </li>
+        <WordLine key={word.word} word={word} queryName={queryName} />
       ))}
-      {more > 0 && (
+      {more > 0 && !expandable && (
         <li data-testid="descriptive-more" className="text-[12px] text-sub">
           {moreWordsLine(more)}
+        </li>
+      )}
+      {expandable && (
+        <li data-testid="descriptive-more" className="text-[12px] text-sub">
+          <button
+            type="button"
+            data-testid="descriptive-more-toggle"
+            aria-expanded={moreOpen}
+            aria-controls={moreId}
+            onClick={() => setMoreOpen((current) => !current)}
+            className="press inline-flex items-center gap-0.5 rounded-sm font-bold text-blue-dark underline underline-offset-2"
+          >
+            {moreWordsToggle(more, moreOpen)}
+            <ChevronDown
+              aria-hidden
+              size={13}
+              className={`transition-transform ${moreOpen ? "rotate-180" : ""}`}
+            />
+          </button>
+          <ul id={moreId} hidden={!moreOpen} className="mt-1 flex flex-col gap-1">
+            {extra.map((word) => (
+              <WordLine key={word.word} word={word} queryName={queryName} />
+            ))}
+          </ul>
+        </li>
+      )}
+      {dropped.length > 0 && (
+        <li data-testid="descriptive-dropped" className="mt-1">
+          <span className="text-[12px] font-bold text-sub">{DROPPED_LABEL}</span>
+          <ul className="mt-0.5 flex flex-col gap-1">
+            {dropped.map((word) => (
+              <li
+                key={`${word.kind}:${word.word}`}
+                className="break-words text-[12.5px] leading-relaxed text-ink"
+              >
+                <span className="font-bold">{displayWord(word.word, queryName)}</span>
+                {" — "}
+                {droppedKindText(word.kind)}
+              </li>
+            ))}
+          </ul>
         </li>
       )}
     </ul>
@@ -57,6 +119,7 @@ function WordList({
 }
 
 function SmallNotice({
+  nameWords,
   line,
   toggle,
   words,
@@ -65,6 +128,7 @@ function SmallNotice({
   kind,
   queryName,
 }: {
+  nameWords: SearchV2NameWords;
   line: string;
   toggle: string;
   words: SearchV2NameWord[];
@@ -108,7 +172,7 @@ function SmallNotice({
         </p>
       </div>
       <div id={panelId} hidden={!open} data-testid="descriptive-detail" className="pl-[23px]">
-        <WordList words={words} more={more} queryName={queryName} />
+        <WordList nameWords={nameWords} words={words} more={more} queryName={queryName} />
         <p className="mt-2 break-words text-[12px] leading-relaxed text-sub">{follow}</p>
       </div>
     </section>
@@ -145,6 +209,7 @@ export default function DescriptiveNotice({
   if (kind === "some-small") {
     return (
       <SmallNotice
+        nameWords={nameWords}
         kind={kind}
         line={someGenericLine(
           words.map((word) => displayWord(word.word, queryName)),
@@ -161,6 +226,7 @@ export default function DescriptiveNotice({
   if (kind === "all-small") {
     return (
       <SmallNotice
+        nameWords={nameWords}
         kind={kind}
         line={allSmallLine(name)}
         toggle={NOTICE_TEXT.allToggle}
@@ -204,7 +270,7 @@ export default function DescriptiveNotice({
           >
             {bigLine(name)}
           </p>
-          <WordList words={words} more={more} queryName={queryName} />
+          <WordList nameWords={nameWords} words={words} more={more} queryName={queryName} />
           <p className="mt-2 break-words text-[12.5px] leading-relaxed text-ink">
             {NOTICE_TEXT.follow}
           </p>

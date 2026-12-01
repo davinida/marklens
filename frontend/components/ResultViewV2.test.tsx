@@ -127,17 +127,18 @@ describe("ResultViewV2 — 문자상표(§3-1)", () => {
 
     await user.click(screen.getByRole("button", { name: /BLUE CAFE 블루카페/ }));
 
-    expect(screen.getByText("'커피'는 흔한 말이라 빼고, '블루'로 비교했어요")).toHaveAttribute(
+    // 사유 원문(1호 보통명칭·zipf·A=…)은 내부 값이라 보이지 않는다 — 툴팁도 없이 사용자 말로(UI 평가 P2-6)
+    expect(screen.getByText("'커피'는 흔한 말이라 빼고, '블루'로 비교했어요")).not.toHaveAttribute(
       "title",
-      expect.stringContaining("커피: 1호 보통명칭·3호 기술적 표장:원재료(류 30,35,43)"),
     );
     expect(screen.getByText("뺀 까닭 자세히")).toBeVisible();
     expect(
-      screen.getByText("'커피'(입력) — 1호 보통명칭·3호 기술적 표장:원재료(류 30,35,43)"),
+      screen.getByText("'커피'(입력) — 상품 이름, 상품을 설명하는 말"),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("'blue'(후보) — 일반어(zipf 5.1)·다수 등록(A=53, N=54)"),
+      screen.getByText("'blue'(후보) — 여러 상표에 흔히 쓰이는 말"),
     ).toBeInTheDocument();
+    expect(screen.queryByText(/zipf|A=53/)).not.toBeInTheDocument();
   });
 
   it("'both' 제외 토큰은 한 문장으로 합친다", async () => {
@@ -229,7 +230,7 @@ describe("ResultViewV2 — 도형상표(§3-2)", () => {
     expect(screen.getAllByText("외관(로고) 93%").length).toBeGreaterThan(0); // 이미지 유사도는 보인다
   });
 
-  it("null 축은 '정보 없음'으로 표시한다", () => {
+  it("null 축은 칩 대신 '비교하지 않은 축' 한 줄로 모은다(UI 평가 P2-7)", () => {
     render(
       <ResultViewV2
         result={SEARCH_V2_FIGURE_FIXTURE}
@@ -238,7 +239,10 @@ describe("ResultViewV2 — 도형상표(§3-2)", () => {
         onReset={vi.fn()}
       />,
     );
-    expect(screen.getAllByText("호칭(발음) 정보 없음").length).toBeGreaterThan(0);
+    expect(screen.queryByText(/정보 없음/)).not.toBeInTheDocument();
+    expect(screen.getAllByTestId("axes-missing")[0]).toHaveTextContent(
+      "비교하지 않은 축 — 호칭(발음)·외관(철자)·관념(뜻)",
+    );
   });
 });
 

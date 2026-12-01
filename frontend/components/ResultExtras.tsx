@@ -1,15 +1,17 @@
 "use client";
 
 import { useId } from "react";
-import { Camera, PencilLine, Type } from "lucide-react";
+import { Camera, ImageUp, PencilLine, Type } from "lucide-react";
 import { josaEulReul } from "@/lib/josa";
 import {
   LOGO_ONLY_TEXT,
   PHOTO_NOTICE_LABEL,
+  PHOTO_RETRY_BUTTON,
   QUERY_SUMMARY_TEXT,
   goodsSummary,
   oneLine,
   shorten,
+  unquote,
   type LogoOnlyNoticeKind,
   type QuerySummaryInput,
 } from "@/lib/resultExtras";
@@ -31,7 +33,8 @@ export function LogoOnlyNotice({
   /** 이름 칸에 채울 글자(없으면 null)를 넘긴다 */
   onAddName?: (name: string | null) => void;
 }) {
-  const read = kind === "read" ? oneLine(suggestedName ?? "") : "";
+  // 화면에 보일 글자 — 앞뒤 따옴표를 떼어 '…' 와 겹치지 않게(P1-3). 이름 칸에는 서버가 준 그대로 채운다.
+  const read = kind === "read" ? unquote(oneLine(suggestedName ?? "")) : "";
   const shown = shorten(read);
   const headingId = useId();
 
@@ -82,21 +85,36 @@ export function LogoOnlyNotice({
   );
 }
 
-/** 사진으로 판정된 이미지의 안내 — 문장은 서버가 준 그대로(주의 목록에서 옮겨 온 것). */
-export function PhotoNotice({ text }: { text: string }) {
+/** 사진으로 판정된 이미지의 안내 — 문장은 서버가 준 그대로(주의 목록에서 옮겨 온 것). 버튼은 이름·업종을
+ *  그대로 둔 채 입력 화면으로 돌아가 로고 고르기 버튼에 포커스를 둔다(UI 평가 P1-10). */
+export function PhotoNotice({ text, onRetryLogo }: { text: string; onRetryLogo?: () => void }) {
   const headingId = useId();
   return (
-    <section aria-labelledby={headingId}>
+    <section
+      aria-labelledby={headingId}
+      className="flex flex-wrap items-start gap-x-3 gap-y-2 rounded-lg border border-line bg-card px-4 py-3"
+    >
       <h2 id={headingId} className="sr-only">
         {PHOTO_NOTICE_LABEL}
       </h2>
       <p
         data-testid="photo-notice"
-        className="flex items-start gap-2 rounded-lg border border-line bg-card px-4 py-3 text-[12.5px] leading-relaxed text-ink"
+        className="flex min-w-0 flex-1 items-start gap-2 text-[12.5px] leading-relaxed text-ink"
       >
         <Camera aria-hidden size={15} className="mt-0.5 shrink-0 text-blue-dark" />
         <span className="min-w-0 break-words">{text}</span>
       </p>
+      {onRetryLogo && (
+        <button
+          type="button"
+          data-testid="photo-retry"
+          onClick={onRetryLogo}
+          className="press inline-flex shrink-0 items-center gap-1.5 rounded-md bg-blue-dark px-3 py-1.5 text-[12px] font-bold text-white"
+        >
+          <ImageUp aria-hidden size={13} />
+          {PHOTO_RETRY_BUTTON}
+        </button>
+      )}
     </section>
   );
 }

@@ -342,9 +342,11 @@ describe("SearchForm name check", () => {
     expect(
       screen.getByText("동일 상표 이름의 등록상표를 최소 1건 확인했어요"),
     ).toBeVisible();
-    expect(screen.getByText("25/100건 확인")).toBeVisible();
+    // 요약 한 줄은 바로 보이고, 건수 표·확인 범위·후보는 "자세히 보기" 뒤(UI 평가 P2-4)
     expect(screen.getByText("동일 상표 이름 등록")).toBeVisible();
     expect(screen.getByText("동일 상표 이름 전체")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "자세히 보기" }));
+    expect(screen.getByText("25/100건 확인")).toBeVisible();
     expect(screen.getByRole("progressbar", { name: "상표 이름 검색 범위" })).toHaveAttribute(
       "aria-valuenow",
       "25",

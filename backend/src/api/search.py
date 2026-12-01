@@ -18,6 +18,11 @@ logger = logging.getLogger(__name__)
 # 사용자에게 보이는 고정 문구(계약 v2 §5-1·§5-6, 견고성 점검 R-P1-1·R-P1-3)
 BLANK_IMAGE_DETAIL = "이미지에서 로고를 찾지 못했어요. 로고가 보이는 이미지를 올려 주세요."
 MODEL_NOT_READY_DETAIL = "위험도 모델을 준비하지 못했어요. 잠시 뒤 다시 시도해 주세요."
+# 사용자 말로 — 필드 이름을 쓰지 않는다(견고성 점검 R-P2-6, 계약 v2 §5-1). 화면의 중계
+# (frontend/app/api/search/v2/route.ts)도 같은 문장을 쓴다
+EMPTY_QUERY_DETAIL = "로고·상표 이름·업종 중 하나는 넣어 주세요."
+TYPE_OVERRIDE_DETAIL = "유형은 문자·도형·결합 중 하나로 골라 주세요."
+TOP_K_DETAIL = "top_k는 1~20 정수 하나여야 해요."
 
 
 # CPU 바운드 검색의 동시 실행 상한 리미터.
@@ -54,7 +59,7 @@ async def search_v2_endpoint(
     """통합 검색. 응답 모델은 문서용이며 엔진의 결과를 그대로 반환한다."""
     values = request.query_params.getlist("top_k")
     if len(values) > 1 or (values and not re.fullmatch(r"[0-9]+", values[0])):
-        raise HTTPException(422, "top_k는 1~20 정수 하나여야 해요.")
+        raise HTTPException(422, TOP_K_DETAIL)
     length = request.headers.get("content-length", "")
     if length.isdigit() and int(length) > config.MAX_UPLOAD_BYTES + 1024 * 1024:
         raise HTTPException(413, "요청 본문이 너무 커요.")
@@ -85,9 +90,9 @@ async def search_v2_endpoint(
             raise HTTPException(422, "goods_codes는 G/S와 숫자 4~6자리 코드 최대 60개예요.")
         override = form.get("type_override")
         if override is not None and override not in {"문자", "도형", "결합"}:
-            raise HTTPException(422, "type_override는 문자·도형·결합 중 하나여야 해요.")
+            raise HTTPException(422, TYPE_OVERRIDE_DETAIL)
         if image_file is None and not name and not goods:
-            raise HTTPException(400, "image, name, goods_codes 중 하나는 있어야 해요.")
+            raise HTTPException(400, EMPTY_QUERY_DETAIL)
         if not engine.state.ready:
             raise HTTPException(503, "Engine 이 아직 초기화되지 않았어요.")
         if engine.state.index is None or int(engine.state.index.ntotal) == 0:
@@ -116,7 +121,7 @@ async def search_v2_endpoint(
     except HTTPException:
         raise
     except multi_search.EmptyQueryError:
-        raise HTTPException(400, "image, name, goods_codes 중 하나는 있어야 해요.") from None
+        raise HTTPException(400, EMPTY_QUERY_DETAIL) from None
     except multi_search.BlankImageError:
         # 완전 투명·거의 한 가지 색 — 콘텐츠 품질은 400(계약 v2 §5-1). ValueError 보다 먼저
         raise HTTPException(400, BLANK_IMAGE_DETAIL) from None
