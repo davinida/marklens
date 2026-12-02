@@ -3288,7 +3288,7 @@ def _preserve_done(path: Path, rows: list[dict]) -> int:
 def build_review_bundle(
     paths_: TrialPaths, label_rows: list[dict], kinds: dict[str, dict], *,
     feature_rows: list[dict], weak_path: Path, ids: dict[str, str], seed: int = 0, n: int = 40,
-    round_no: str = "",
+    round_no: str = "", fill: bool = False,
 ) -> dict[str, tuple[list[str], list[dict]]]:
     """round_no 를 주면 verify_queue 는 그 회차 라벨의 유형 층화 표본(도형계·문자계 n/2 씩)이고,
     다른 회차의 기존 verify_queue 행(처리 표시 포함)은 앞에 그대로 둔다."""
@@ -3296,7 +3296,7 @@ def build_review_bundle(
         rounds = {row["심판번호"]: row_round(row) for row in label_rows}
         kept = [dict(row) for row in _read_csv(paths_.review_bundle_dir / "verify_queue.csv")
                 if rounds.get(row.get("심판번호", ""), FIRST_ROUND) != round_no]
-        sample = kept + select_type_sample(label_rows, round_no, n, seed)
+        sample = kept + select_type_sample(label_rows, round_no, n, seed, fill=fill)
         for index, row in enumerate(sample, start=1):
             row["순번"] = index
     else:
@@ -3366,6 +3366,7 @@ def run_review_bundle(args: argparse.Namespace, session: Session) -> int:
     bundles = build_review_bundle(
         paths_, label_rows, load_kinds(args.kinds_config), feature_rows=feature_rows,
         weak_path=weak_path, ids=ids, seed=args.seed, n=args.n, round_no=round_no,
+        fill=bool(getattr(args, "fill", False)),
     )
     paths_.review_bundle_dir.mkdir(parents=True, exist_ok=True)
     parts = []
@@ -3473,11 +3474,16 @@ def select_verify_sample(
     return picked
 
 
-def select_type_sample(label_rows: list[dict], round_no: str, n: int, seed: int) -> list[dict]:
+def select_type_sample(label_rows: list[dict], round_no: str, n: int, seed: int, *,
+                       fill: bool = False) -> list[dict]:
     """그 회차의 미확인 LLM 라벨에서 이 사건 표장 유형 묶음(도형계·문자계)별로 n/2 행씩 무작위.
 
     유형(상표유형_확정)이 적힌 행만 대상이다. 묶음에 행이 모자라면 있는 만큼만 뽑는다(다른 묶음으로
     채우지 않는다). 층 = "<회차>차/도형계|문자계".
+
+    fill=True(4차부터 — 3차 한계 ③)면 위와 같이 뽑은 뒤(같은 난수 순서라 앞부분은 fill=False
+    와 같다) 모자란 만큼을 다른 묶음의 남은 행에서 같은 난수로 더 뽑는다 — 층 =
+    "<회차>차/<묶음>(채움)".
     """
     groups: dict[str, list[dict]] = {"도형계": [], "문자계": []}
     for row in label_rows:
@@ -3492,16 +3498,31 @@ def select_type_sample(label_rows: list[dict], round_no: str, n: int, seed: int)
             groups[group].append(row)
     rng = random.Random(seed)
     picked: list[dict] = []
+
+    def take(row: dict, stratum: str) -> None:
+        picked.append({
+            "순번": len(picked) + 1, "층": stratum, "심판번호": row["심판번호"],
+            "상표B_번호": row.get("상표B_번호", ""), "종류": row.get("종류", ""),
+            "유사여부_확정": row["유사여부_확정"], "판단축_확정": row.get("판단축_확정", ""),
+            "제외사유": row.get("제외사유", ""), "확신도": row.get("확신도", ""),
+            "근거문장": row.get("근거문장", ""),
+        })
+
+    chosen: dict[str, list[int]] = {}
     for group in ("도형계", "문자계"):
         rows = groups[group]
-        for row in rng.sample(rows, min(n // 2, len(rows))):
-            picked.append({
-                "순번": len(picked) + 1, "층": f"{round_no}차/{group}", "심판번호": row["심판번호"],
-                "상표B_번호": row.get("상표B_번호", ""), "종류": row.get("종류", ""),
-                "유사여부_확정": row["유사여부_확정"], "판단축_확정": row.get("판단축_확정", ""),
-                "제외사유": row.get("제외사유", ""), "확신도": row.get("확신도", ""),
-                "근거문장": row.get("근거문장", ""),
-            })
+        index = rng.sample(range(len(rows)), min(n // 2, len(rows)))
+        chosen[group] = index
+        for i in index:
+            take(rows[i], f"{round_no}차/{group}")
+    if fill:
+        for group in ("도형계", "문자계"):
+            short = n - len(picked)
+            if short <= 0:
+                break
+            left = [row for i, row in enumerate(groups[group]) if i not in set(chosen[group])]
+            for row in rng.sample(left, min(short, len(left))):
+                take(row, f"{round_no}차/{group}(채움)")
     return picked
 
 
@@ -3969,6 +3990,9 @@ def build_parser() -> argparse.ArgumentParser:
                           help="--bundle 의 verify_queue 를 N차 라벨의 유형 층화 표본(도형계·"
                                "문자계 n/2 씩)으로 — 다른 회차의 기존 행·처리 표시는 유지")
     p_review.add_argument("--seed", type=int, default=0, help="--bundle 의 verify_queue seed")
+    p_review.add_argument("--fill", action="store_true",
+                          help="--round 표본에서 모자란 유형 묶음을 다른 묶음의 남은 행으로 채움"
+                               "(4차부터 — 3차 재현은 이 옵션 없이)")
     p_review.add_argument("--features", default="", metavar="CSV",
                           help="distinct_drop 입력(기본 <data-dir>/pairs_features.csv)")
     p_review.add_argument("--name-review-ids", default="", metavar="FILE",
