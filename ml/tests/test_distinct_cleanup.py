@@ -67,7 +67,9 @@ def _reasons(model, token, goods=None) -> tuple[str, ...]:
 
 def test_engine_model_turns_on_the_v1411_items_only_for_the_engine(goods_map):
     engine, plain = _model(goods_map), _model(goods_map, engine=False)
-    assert engine.engine_items == frozenset(rules.ITEMS_V1411 + rules.ITEMS_V1412)
+    assert engine.engine_items == frozenset(rules.ITEMS_V1411 + rules.ITEMS_V1412
+                                            + ("company_form_split", "general_retail_specific",
+                                               "famous_function_word"))
     assert plain.engine_items == frozenset() and plain.no_split == frozenset()
     famous = engine.without_no_split()  # 유명 상표 확인에 넘기는 사본
     assert famous.engine_items == frozenset() and famous.added_terms == {}
@@ -149,9 +151,11 @@ def test_company_forms_inside_a_name(goods_map):
     assert [j.token for j in engine.judge_name("마크렌즈 협동조합")] == ["마크렌즈", "협동조합"]
     assert engine.weak_tokens("마크렌즈 협동조합") == frozenset({"협동조합"})
     assert plain.weak_tokens("마크렌즈 협동조합") == frozenset()
-    # 기호로 쓴 회사 형태는 낱말이 되지 않고, 붙여 쓴 꼴은 나뉘지 않는다(잡지 못함 — 보고)
+    # 기호로 쓴 회사 형태는 낱말이 되지 않는다(X1 이 지우고 화면의 뺀 낱말은 "(주)"). 붙여 쓴 꼴은
+    # v1.4.13(company_form_split, 2026-12-02)부터 엔진 모델에서 낱말로 뗀다 — test_rules_v1413.py
     assert [j.token for j in engine.judge_name("(주)마크렌즈 ㈜한빛")] == ["마크렌즈", "한빛"]
-    assert [j.token for j in engine.judge_name("마크렌즈협동조합")] == ["마크렌즈협동조합"]
+    assert [j.token for j in engine.judge_name("마크렌즈협동조합")] == ["마크렌즈", "협동조합"]
+    assert [j.token for j in plain.judge_name("마크렌즈협동조합")] == ["마크렌즈협동조합"]
 
 
 # --------------------------------------------------------------------------- (3) 1호
@@ -175,11 +179,12 @@ def test_generic_names_need_an_overlapping_similarity_code(goods_map):
 def test_retail_only_descriptive_terms_need_a_retail_code_that_sells_it(goods_map):
     engine, plain = _model(goods_map), _model(goods_map, engine=False)
     assert _reasons(plain, "커피", CLOTHING) == ("3호 기술적 표장:원재료(류 35)",)
-    # 의류 세트에는 종합 판매업 S2090(백화점업 등)도 들어 있어 v1.4.12(A2)에서는 다시 3호 — (4)만
-    # 보려면 S2090 을 뺀 의류 판매업 유사군으로
+    # 의류 세트에는 종합 판매업 S2090(백화점업 등)도 들어 있다 — v1.4.12(A2)에서는 다시 3호였고,
+    # v1.4.13(general_retail_specific)부터 의류 판매업 유사군이 따로 있어 넓히지 않는다
+    # (test_rules_v1413.py)
     clothing_retail = CLOTHING - CONVENIENCE
     assert not any(r.startswith("3호") for r in _reasons(engine, "커피", clothing_retail))
-    assert _reasons(engine, "커피", CLOTHING)[0].startswith("3호 기술적 표장")
+    assert not any(r.startswith("3호") for r in _reasons(engine, "커피", CLOTHING))
     # 편의점·마트(S2090)는 종합 판매업 — v1.4.12(A2)부터 v1.4.10 처럼 3호
     assert _reasons(engine, "커피", CONVENIENCE)[0].startswith("3호 기술적 표장")
     # 커피를 파는 판매업(S2005)이면 그대로 3호, 35류 밖의 류로 맞으면 그대로

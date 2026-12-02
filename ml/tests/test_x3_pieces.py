@@ -14,6 +14,7 @@ import os
 
 import numpy as np
 import pytest
+from src import rules
 from src.axes import x3_pieces as xp
 from src.axes import x3_semantic as x3
 from src.axes.distinctiveness import load_distinctiveness
@@ -148,13 +149,15 @@ def test_score_many_equals_score(distinct):
 
 
 def test_compute_pair_axes_switches_scorer(distinct):
-    """기본(minilm)은 v1.4.7 그대로 semantic_similarity, labse 는 x3_pieces — 판정은 같다."""
+    """기본(minilm)은 v1.4.7 그대로 semantic_similarity, labse 는 x3_pieces — 판정은 같다. 같은 약한
+    낱말의 상한(엔진 규칙 v1.4.13 x3_same_weak_cap)은 판을 따른다."""
+    cap = rules.enabled("x3_same_weak_cap")
     for raw_a, raw_b in NAME_PAIRS:
         a, b, generic = _names(distinct, raw_a, raw_b)
         old = compute_pair_axes(raw_a, raw_b, model=distinct)
         new = compute_pair_axes(raw_a, raw_b, model=distinct, x3_scorer=x3.SCORER_LABSE)
         assert old.x3_raw == x3.semantic_similarity(a, b, extra_generic=generic)
-        expected = xp.score(a, b, generic, xp.pieces_for(b, distinct))
+        expected = xp.score(a, b, generic, xp.pieces_for(b, distinct), same_weak_cap=cap)
         assert new.x3_raw == (0.0 if expected is None else expected)
         assert new.has_meaning_both == old.has_meaning_both == (expected is not None)
         assert (new.x1, new.x2_text, new.x4) == (old.x1, old.x2_text, old.x4)  # 다른 축 그대로

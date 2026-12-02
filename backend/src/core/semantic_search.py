@@ -47,6 +47,7 @@ from src.axes import x3_semantic as x3  # noqa: E402
 from src.axes.distinctiveness import (  # noqa: E402
     DEFAULT_WEAK_RUN_VERSION,
     load_distinctiveness,
+    query_goods,
 )
 from src.axes.pair_axes import clean_input_name, clean_name  # noqa: E402
 
@@ -350,22 +351,27 @@ def labse_scores(query: str, entries: list[SemanticEntry], goods: frozenset[str]
     꺼진 항목은 None."""
     distinct = _distinct()
     query_split = distinct.split_goods_suffix(clean_name(query))
-    query_goods = frozenset(goods or ())
+    query_codes = frozenset(goods or ())
     items = []
     resplit: dict[int, float | None] = {}
-    for index, entry in enumerate(entries):
-        pair_goods = (query_goods | entry.goods) or None
-        # 유명 표기의 조각이 이 쌍의 공통 약한 낱말이면 이 쌍만 조각으로(v1.4.11
-        # famous_piece_generic — 통합 검색의 후보 관념 값 compute_pair_axes 와 같은 식; 드물어
-        # 하나씩 매긴다)
-        name_a, name_b = distinct.pair_names(query_split, entry.split, pair_goods)
-        generic = distinct.pair_generic(name_a, name_b, pair_goods,
-                                        weak_run_version=weak_run_version)
-        if (name_a, name_b) != (query_split, entry.split):
-            resplit[index] = x3_pieces.score(name_a, name_b, generic,
-                                             x3_pieces.pieces_for(name_b, distinct))
-        items.append((entry.split, generic, entry.pieces))
-    scores = x3_pieces.score_many(query_split, items)
+    cap = rules.enabled("x3_same_weak_cap")  # (v1.4.13) compute_pair_axes 와 같게
+    # (v1.4.13 general_retail_specific) 쌍의 업종으로 판정하되 "질의에 그 업종의 판매업 유사군이
+    # 따로 있는가"는 질의의 유사군만으로 — compute_pair_axes 와 같게
+    with query_goods(query_codes):
+        for index, entry in enumerate(entries):
+            pair_goods = (query_codes | entry.goods) or None
+            # 유명 표기의 조각이 이 쌍의 공통 약한 낱말이면 이 쌍만 조각으로(v1.4.11
+            # famous_piece_generic — 통합 검색의 후보 관념 값 compute_pair_axes 와 같은 식; 드물어
+            # 하나씩 매긴다)
+            name_a, name_b = distinct.pair_names(query_split, entry.split, pair_goods)
+            generic = distinct.pair_generic(name_a, name_b, pair_goods,
+                                            weak_run_version=weak_run_version)
+            if (name_a, name_b) != (query_split, entry.split):
+                resplit[index] = x3_pieces.score(name_a, name_b, generic,
+                                                 x3_pieces.pieces_for(name_b, distinct),
+                                                 same_weak_cap=cap)
+            items.append((entry.split, generic, entry.pieces))
+    scores = x3_pieces.score_many(query_split, items, same_weak_cap=cap)
     for index, value in resplit.items():
         scores[index] = value
     return scores

@@ -52,7 +52,8 @@ def check_shared_assets() -> None:
         "model/risk_model_v1.4.9.json",  # 엔진 규칙 되돌리기(MARKLENS_RULES=v1.4.9)의 모델
         "model/risk_model_v1.4.10.json",  # 엔진 규칙 되돌리기(MARKLENS_RULES=v1.4.10)의 모델
         "model/risk_model_v1.4.11.json",  # 엔진 규칙 되돌리기(MARKLENS_RULES=v1.4.11)의 모델
-        "model/risk_model_v1.4.12.json",  # 서비스 기본 모델(2026-11-30 — 엔진 규칙 v1.4.12)
+        "model/risk_model_v1.4.12.json",  # 엔진 규칙 되돌리기(MARKLENS_RULES=v1.4.12)의 모델
+        "model/risk_model_v1.4.13.json",  # 서비스 기본 모델(2026-12-02 — 엔진 규칙 v1.4.13)
         "model/photo_direction_v1.json",  # 사진 질의 판정
         "distinctiveness/token_stats.json",
         "distinctiveness/descriptive_terms.json",
@@ -73,8 +74,8 @@ def check_shared_assets() -> None:
             f"Missing famous-check file: {relative}")
     model = load_model()
     # 명시 값 — 기본 모델을 바꿀 때 이 검사도 의식적으로 같이 고치게 하는 가드
-    assert model["version"] == "risk_model_v1.4.12", model["version"]
-    assert model["meta"]["rules"]["rules"] == "v1.4.12"  # 엔진 규칙의 판(src.rules)
+    assert model["version"] == "risk_model_v1.4.13", model["version"]
+    assert model["meta"]["rules"]["rules"] == "v1.4.13"  # 엔진 규칙의 판(src.rules)
     assert model["meta"]["rules"]["items"] == list(rules.ITEMS)
     assert resolve_model_path(rules="v1.4.11") == V1411_MODEL_PATH
     assert resolve_model_path(rules="v1.4.10") == V1410_MODEL_PATH
@@ -123,9 +124,15 @@ def check_shared_assets() -> None:
     assert engine_distinct.split_goods_suffix("투썸플레이스") == "투썸플레이스"
     assert distinct.split_goods_suffix("투썸플레이스") == "투썸플 레이스"
     assert engine_distinct.without_no_split().split_goods_suffix("투썸플레이스") == "투썸플 레이스"
-    # 엔진 규칙 v1.4.11·v1.4.12 — 식별력 항목은 엔진 모델에만(추가 3호 목록·판매업 명칭·유명 표기
-    # 조각·음식 제공 서비스·종합 판매업)
-    assert engine_distinct.engine_items == frozenset(rules.ITEMS_V1411 + rules.ITEMS_V1412)
+    # 엔진 규칙 v1.4.11·v1.4.12·v1.4.13 — 식별력 항목은 엔진 모델에만(추가 3호 목록·판매업 명칭·
+    # 유명 표기 조각·음식 제공 서비스·종합 판매업·붙여 쓴 회사 형태·업종의 판매업·기능어 les;
+    # 관념 상한 x3_same_weak_cap 은 식별력 모델 밖)
+    assert engine_distinct.engine_items == frozenset(
+        rules.ITEMS_V1411 + rules.ITEMS_V1412
+        + ("company_form_split", "general_retail_specific", "famous_function_word"))
+    assert engine_distinct.split_goods_suffix("마크렌즈주식회사") == "마크렌즈 주식회사"
+    assert distinct.split_goods_suffix("마크렌즈주식회사") == "마크렌즈주식회사"
+    assert engine_distinct.judge("les").reasons == ("영문 기능어",)
     assert engine_distinct.general_retail == frozenset({"S2090"})
     assert distinct.engine_items == frozenset() and engine_distinct.added_terms
     assert engine_distinct.judge("주식회사").reasons == ("회사 형태",)

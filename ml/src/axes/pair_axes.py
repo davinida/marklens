@@ -42,7 +42,7 @@ from typing import Iterable
 from .. import rules
 from . import x3_pieces
 from . import x3_semantic as x3
-from .distinctiveness import DEFAULT_WEAK_RUN_VERSION, Distinctiveness
+from .distinctiveness import DEFAULT_WEAK_RUN_VERSION, Distinctiveness, query_goods
 from .x1_phonetic import has_pronunciation, phonetic_similarity
 from .x2_ortho import DEFAULT_SPELLING_VERSION, has_spelling, orthographic_similarity
 from .x4_goods import goods_similarity, has_goods
@@ -163,7 +163,27 @@ def compute_pair_axes(
     weak_run_version 은 식별력 결합 규칙의 약한 토큰열 정의(기본 2 = v0.4 붙어 있는 구간만,
     1 = v0.2–v0.3 부분열 — 서비스는 통합 모델 JSON 의 weak_run.version,
     `risk_model.weak_run_version`). x3_scorer 는 관념 점수 방식(labse·minilm — 모듈 설명 6).
+    낱말 판정은 쌍의 업종(A ∪ B)으로 하되, v1.4.13 general_retail_specific 의 "질의에 그 업종의
+    판매업 유사군이 따로 있는가"는 질의 A 의 유사군만으로 본다(query_goods).
     """
+    with query_goods(normalize_codes(goods_a)):
+        return _compute_pair_axes(name_a, name_b, model=model, goods_a=goods_a, goods_b=goods_b,
+                                  x3_enabled=x3_enabled, spelling_version=spelling_version,
+                                  weak_run_version=weak_run_version, x3_scorer=x3_scorer)
+
+
+def _compute_pair_axes(
+    name_a: str,
+    name_b: str,
+    *,
+    model: Distinctiveness,
+    goods_a: Iterable[str] | str | None,
+    goods_b: Iterable[str] | str | None,
+    x3_enabled: bool,
+    spelling_version: int,
+    weak_run_version: int,
+    x3_scorer: str,
+) -> PairAxes:
     a = model.split_goods_suffix(clean_name(name_a))
     b = model.split_goods_suffix(clean_name(name_b))
     codes_a, codes_b = normalize_codes(goods_a), normalize_codes(goods_b)
@@ -182,7 +202,8 @@ def compute_pair_axes(
     if x3_enabled:
         meaning_both = x3.has_meaning(a) and x3.has_meaning(b)
         if x3_scorer == x3.SCORER_LABSE:
-            value = x3_pieces.score(a, b, generic, x3_pieces.pieces_for(b, model))
+            value = x3_pieces.score(a, b, generic, x3_pieces.pieces_for(b, model),
+                                    same_weak_cap=rules.enabled("x3_same_weak_cap"))
             x3_raw = 0.0 if value is None else value
         else:
             x3_raw = x3.semantic_similarity(a, b, extra_generic=generic)
