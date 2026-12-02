@@ -97,7 +97,7 @@ async def phonetic_search_endpoint(
         logger.exception("phonetic-search 발음 캐시 준비 실패")
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="발음 유사도 캐시가 준비되지 않았어요. 잠시 후 다시 시도하세요.",
+            detail=validation.ENGINE_NOT_READY_DETAIL,  # 엔진 준비 전과 같은 문장(2026-12-02)
         ) from None
     except Exception:
         logger.exception("phonetic-search 처리 중 서버 오류")

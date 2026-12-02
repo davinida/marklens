@@ -219,7 +219,7 @@ describe("SearchForm name check", () => {
   it("요청 한도(429)는 서버가 준 문장 그대로 보인다", async () => {
     vi.mocked(fetch).mockResolvedValue(
       jsonResponse(
-        { detail: "상표 이름 확인 호출 한도에 도달했어요. 한도 초기화 후 다시 시도하세요." },
+        { detail: "상표 이름 확인 횟수를 다 써서 지금은 확인할 수 없지만, 검색은 그대로 쓸 수 있어요." },
         429,
       ),
     );
@@ -231,7 +231,7 @@ describe("SearchForm name check", () => {
     await waitFor(() => expect(check).toBeEnabled());
     await user.click(check);
     expect(
-      await screen.findByText("상표 이름 확인 호출 한도에 도달했어요. 한도 초기화 후 다시 시도하세요."),
+      await screen.findByText("상표 이름 확인 횟수를 다 써서 지금은 확인할 수 없지만, 검색은 그대로 쓸 수 있어요."),
     ).toBeVisible();
   });
 
@@ -257,7 +257,7 @@ describe("SearchForm name check", () => {
         "KIPRIS 이번 달 조회 한도를 다 써서 지금은 이름을 확인할 수 없어요. 매달 1일에 초기화돼요.",
       ),
     ).toBeVisible();
-    expect(screen.queryByText(/호출 한도에 도달했어요/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/확인 횟수를 다 써서/)).not.toBeInTheDocument();
   });
 
   it("이름 확인은 요청이 끝날 때까지 잠기고(확인 중), 연달아 눌러도 요청은 한 번만 간다", async () => {

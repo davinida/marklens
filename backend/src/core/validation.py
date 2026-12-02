@@ -26,6 +26,16 @@ UNREADABLE_REQUEST_DETAIL = "보낸 내용을 읽을 수 없어요. 다시 시�
 FIELD_LIMIT_DETAIL = "보낸 항목이 너무 많아요. 한 번에 1,000개까지 보낼 수 있어요."
 UNREADABLE_NAME_DETAIL = "상표 이름의 글자를 읽을 수 없어요. 다시 입력해 주세요."
 ENGINE_NOT_READY_DETAIL = "검색 준비가 아직 끝나지 않았어요. 잠시 뒤 다시 시도해 주세요."
+# 읽지 못한 이미지·너무 큰 파일 — 화면과 같은 문장(2026-12-02 동결 정리, 한계 정리 U-13·O-8):
+# 화면 frontend/lib/imageFile.ts 의 DAMAGED_FILE_MESSAGE·검색 중계의 413 문장
+DAMAGED_IMAGE_DETAIL = "파일이 손상됐어요. 다른 파일을 골라 주세요."
+
+
+def file_too_big_detail() -> str:
+    """413 — 설정한 상한을 MB 로(검색 중계·화면의 "파일이 너무 커요. 10MB 이하로 올려주세요.")."""
+    megabytes = config.MAX_UPLOAD_BYTES / (1024 * 1024)
+    label = f"{megabytes:.0f}" if megabytes.is_integer() else f"{megabytes:.1f}"
+    return f"파일이 너무 커요. {label}MB 이하로 올려주세요."
 
 
 def validate_upload_size(raw_bytes: bytes) -> None:
@@ -38,10 +48,7 @@ def validate_upload_size(raw_bytes: bytes) -> None:
     if len(raw_bytes) > config.MAX_UPLOAD_BYTES:
         raise HTTPException(
             status_code=413,
-            detail=(
-                f"파일 크기 상한({config.MAX_UPLOAD_BYTES} bytes)을 초과했어요. "
-                f"받은 크기: {len(raw_bytes)} bytes."
-            ),
+            detail=file_too_big_detail(),
         )
 
 
@@ -75,7 +82,7 @@ def validate_and_decode(raw_bytes: bytes) -> Image.Image:
     except UnidentifiedImageError:
         raise HTTPException(
             status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-            detail="이미지로 디코딩할 수 없는 파일이에요.",
+            detail=DAMAGED_IMAGE_DETAIL,
         ) from None
     except Exception:
         raise HTTPException(
@@ -137,7 +144,7 @@ def validate_and_decode(raw_bytes: bytes) -> Image.Image:
     except Exception:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="손상되었거나 완전히 디코딩할 수 없는 이미지예요.",
+            detail=DAMAGED_IMAGE_DETAIL,
         ) from None
     finally:
         source.close()

@@ -343,7 +343,7 @@ describe("이름 확인 실패 안내", () => {
   });
 
   it("그 밖(요청 한도·입력 오류)은 서버 문장 그대로, 모르는 오류는 기본 문장", () => {
-    const limit = new ApiError(429, "상표 이름 확인 호출 한도에 도달했어요. 한도 초기화 후 다시 시도하세요.");
+    const limit = new ApiError(429, "상표 이름 확인 횟수를 다 써서 지금은 확인할 수 없지만, 검색은 그대로 쓸 수 있어요.");
     expect(nameCheckFailureMessage(limit)).toBe(limit.message);
     expect(nameCheckFailureMessage(new Error("boom"))).toBe(NAME_CHECK_UNKNOWN);
   });

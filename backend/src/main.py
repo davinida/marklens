@@ -113,6 +113,8 @@ app.add_exception_handler(RateLimitExceeded, rate_limit_exceeded_handler)
 # FastAPI 기본은 pydantic 의 영어 목록(422)·"Method Not Allowed"(405)다. 상태 코드·헤더(Allow 등)는
 # 그대로 두고 detail 만 문장 하나로 바꾼다. 다른 HTTPException 은 FastAPI 기본 처리 그대로.
 NOT_FOUND_DETAIL = "요청한 주소를 찾을 수 없어요."
+# FastAPI 가 JSON 본문을 읽지 못했을 때 내는 기본 문장(fastapi.routing) — 이 문장일 때만 바꾼다
+FASTAPI_BODY_ERROR = "There was an error parsing the body"
 # 필드 이름 대신 화면의 말(계약 v2 §4-11) — 조사까지 붙인 주어(2026-12-01). 여기에 없는 필드는
 # 이름을 말하지 않고 VALUE_FORMAT_DETAIL 로
 FIELD_SUBJECTS = {
@@ -187,6 +189,12 @@ async def http_exception_korean_handler(request: Request, exc: StarletteHTTPExce
         detail = (f"이 주소에는 {request.method} 요청을 보낼 수 없어요. {allowed} 요청만 받아요."
                   if allowed else f"이 주소에는 {request.method} 요청을 보낼 수 없어요.")
         return JSONResponse(status_code=exc.status_code, content={"detail": detail},
+                            headers=exc.headers)
+    if exc.status_code == status.HTTP_400_BAD_REQUEST and exc.detail == FASTAPI_BODY_ERROR:
+        # JSON 본문(상표명 확인·발음·관념 검색)을 읽지 못함 — 잘못된 UTF-8 등. 통합 검색과 같은
+        # 문장(2026-12-02 — 그 전 FastAPI 기본 영어 문장 그대로)
+        return JSONResponse(status_code=400,
+                            content={"detail": validation.UNREADABLE_REQUEST_DETAIL},
                             headers=exc.headers)
     if exc.status_code == status.HTTP_404_NOT_FOUND and exc.detail == "Not Found":
         # 없는 주소의 기본 문구만 바꾼다 — 엔드포인트가 직접 정한 404 문장은 그대로

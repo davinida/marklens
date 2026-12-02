@@ -503,7 +503,10 @@ def test_local_budget_keeps_the_local_message(monkeypatch):
 
     status_code, detail = _status_and_detail(monkeypatch, fail)
     assert status_code == 429 and detail != namecheck.KIPRIS_LIMIT_MESSAGE
-    assert detail == "상표 이름 확인 호출 한도에 도달했어요. 한도 초기화 후 다시 시도하세요."
+    assert detail == namecheck.BUDGET_LIMIT_MESSAGE
+    # 해요체 한 문장, 언제 다시 되는지는 약속하지 않는다(2026-12-02 동결 정리)
+    assert detail.endswith("요.") and detail.count(". ") == 0
+    assert "초기화" not in detail and "한도" not in detail
 
 
 def test_other_kipris_errors_stay_502(monkeypatch):

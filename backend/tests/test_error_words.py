@@ -321,3 +321,92 @@ def test_goods_search_without_query_or_class_uses_screen_words(client):
     response = client.get("/goods/search")
     assert response.status_code == 422
     assert response.json()["detail"] == "상품 검색어(1~50자)나 류 번호(1~45) 중 하나는 넣어 주세요."
+
+
+# ---- 2026-12-02 chore/final-freeze — 남은 기술 용어 문장(한계 정리 U-13·O-8 의 남은 것)
+
+
+def _png(size: int = 64) -> bytes:
+    buffer = io.BytesIO()
+    Image.new("RGB", (size, size), "green").save(buffer, "PNG")
+    return buffer.getvalue()
+
+
+def _no_jargon(detail: str) -> None:
+    for word in ("인덱스", "캐시", "디코딩", "bytes", "There", "parsing"):
+        assert word not in detail, (word, detail)
+
+
+def test_empty_index_says_the_engine_sentence(client, monkeypatch):
+    """색인이 비었을 때(503)도 엔진 준비 전 문장 — 상태 코드 그대로."""
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(search.engine, "state",
+                        SimpleNamespace(ready=True, index=SimpleNamespace(ntotal=0)))
+    response = client.post("/search/v2", data={"name": "블루커피"})
+    assert (response.status_code, response.json()["detail"]) == (
+        503, validation.ENGINE_NOT_READY_DETAIL)
+
+
+def test_phonetic_cache_not_ready_says_the_engine_sentence(client, monkeypatch):
+    from backend.src.core import phonetic_search
+
+    def not_ready(*_args, **_kwargs):
+        raise RuntimeError("cache")
+
+    monkeypatch.setattr(phonetic_search, "search", not_ready)
+    response = client.post("/phonetic-search", json={"name": "블루커피"})
+    assert (response.status_code, response.json()["detail"]) == (
+        503, validation.ENGINE_NOT_READY_DETAIL)
+
+
+def test_semantic_cache_not_ready_says_the_engine_sentence(client, monkeypatch):
+    """캐시만 아직이면 엔진 준비 전 문장 하나 — 모델을 못 불러온 것 같은 다른 사유는 사유를
+    붙인 그대로."""
+    from backend.src.core import semantic_search
+
+    def not_ready(*_args, **_kwargs):
+        raise RuntimeError(validation.ENGINE_NOT_READY_DETAIL)
+
+    monkeypatch.setattr(semantic_search.state, "enabled", True)
+    monkeypatch.setattr(semantic_search.state, "error", "")
+    monkeypatch.setattr(semantic_search, "search", not_ready)
+    response = client.post("/semantic-search", json={"name": "블루커피"})
+    assert (response.status_code, response.json()["detail"]) == (
+        503, validation.ENGINE_NOT_READY_DETAIL)
+
+    def broken(*_args, **_kwargs):
+        raise RuntimeError("모델을 불러오지 못했어요.")
+
+    monkeypatch.setattr(semantic_search, "search", broken)
+    response = client.post("/semantic-search", json={"name": "블루커피"})
+    assert response.json()["detail"] == "뜻 유사도 검색을 쓸 수 없어요. 모델을 불러오지 못했어요."
+
+
+@pytest.mark.parametrize(("raw", "status"), [
+    (b"not an image at all", 415),  # 이미지로 열리지 않음
+    (_png()[:120], 400),  # 헤더는 열리지만 내용이 잘림
+])
+def test_unreadable_image_says_the_screen_sentence(client, raw, status):
+    response = client.post("/search/v2", files={"image": ("a.png", raw, "image/png")})
+    assert (response.status_code, response.json()["detail"]) == (
+        status, validation.DAMAGED_IMAGE_DETAIL)
+    _no_jargon(response.json()["detail"])
+
+
+def test_too_big_file_says_the_limit_in_megabytes(client):
+    raw = _png() + b"\0" * (config.MAX_UPLOAD_BYTES + 1 - len(_png()))
+    response = client.post("/search/v2", files={"image": ("a.png", raw, "image/png")})
+    assert (response.status_code, response.json()["detail"]) == (
+        413, "파일이 너무 커요. 10MB 이하로 올려주세요.")
+    assert validation.file_too_big_detail() == "파일이 너무 커요. 10MB 이하로 올려주세요."
+
+
+@pytest.mark.parametrize("path", ["/name-check", "/phonetic-search", "/semantic-search"])
+def test_unreadable_json_body_says_the_search_sentence(client, path):
+    """JSON 본문의 잘못된 UTF-8 — FastAPI 기본 영어 문장 대신 통합 검색과 같은 문장(상태 400
+    그대로)."""
+    response = client.post(path, content=b'{"name": "\xff\xfe"}',
+                           headers={"content-type": "application/json"})
+    assert (response.status_code, response.json()["detail"]) == (
+        400, validation.UNREADABLE_REQUEST_DETAIL)

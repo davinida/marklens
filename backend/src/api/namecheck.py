@@ -41,6 +41,9 @@ _upstream_lock_refs: dict[str, int] = {}
 _upstream_locks_guard = threading.Lock()
 
 SOURCE_NAME = "KIPRIS Plus trademarkNameMatchSearchInfo"
+# 우리 쪽 호출 예산(로컬 카운터)을 다 썼을 때 — 하루·한 달 한도를 가르지 않는다(상세는 서버 로그)
+BUDGET_LIMIT_MESSAGE = ("상표 이름 확인 횟수를 다 써서 지금은 확인할 수 없지만, "
+                        "검색은 그대로 쓸 수 있어요.")
 # KIPRIS 서버가 조회 한도 초과(resultCode 22)로 거절했을 때 — 우리 쪽 호출 예산 초과와 다른 문구
 KIPRIS_LIMIT_MESSAGE = ("KIPRIS 이번 달 조회 한도를 다 써서 지금은 이름을 확인할 수 없어요. "
                         "매달 1일에 초기화돼요.")
@@ -269,10 +272,10 @@ def _run_name_check(name: str) -> NameCheckResponse:
         try:
             result = kipris_client.name_match_search(query)
         except kipris_client.CallBudgetExceeded:
-            # 일일/월간 어느 예산이든 초과면 같은 429 — 상세 사유는 서버 로그로만.
+            # 일일/월간 어느 예산이든 초과면 같은 429 — 상세 사유는 서버 로그로만. 언제 다시
+            # 되는지는 약속하지 않는다(2026-12-02 — 그 전 "… 한도 초기화 후 다시 시도하세요.")
             raise HTTPException(
-                status_code=429,
-                detail="상표 이름 확인 호출 한도에 도달했어요. 한도 초기화 후 다시 시도하세요.",
+                status_code=429, detail=BUDGET_LIMIT_MESSAGE,
             ) from None
         except kipris_client.KiprisConfigError as e:
             logger.warning(

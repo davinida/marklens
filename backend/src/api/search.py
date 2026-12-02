@@ -158,7 +158,7 @@ async def search_v2_endpoint(
         if not engine.state.ready:
             raise HTTPException(503, validation.ENGINE_NOT_READY_DETAIL)
         if engine.state.index is None or int(engine.state.index.ntotal) == 0:
-            raise HTTPException(503, "검색 인덱스가 비어 있어요.")
+            raise HTTPException(503, validation.ENGINE_NOT_READY_DETAIL)
         if image_file is not None:
             validation.validate_content_type(image_file)
         async with _get_search_limiter():
@@ -171,7 +171,7 @@ async def search_v2_endpoint(
                 try:
                     image = validation.validate_and_decode(raw) if raw is not None else None
                 except ValueError:
-                    raise HTTPException(400, "이미지를 디코딩할 수 없어요.") from None
+                    raise HTTPException(400, validation.DAMAGED_IMAGE_DETAIL) from None
                 # OCR timeout 후에도 엔진의 작업자가 같은 PIL 객체를 사용할 수 있다.
                 # 수명은 엔진/작업자의 참조에 맡기고 응답 시점에 닫지 않는다.
                 return engine.multi_search(
