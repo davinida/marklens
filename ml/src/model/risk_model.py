@@ -48,8 +48,13 @@ v1.4(§7-4) — 이름 없는 입력의 계수 집합: v1.3 은 이름(호칭·�
 시도 — 이름을 쉬운 음성 평균 이상으로 더 관측하면 비감소; 채택되지 않은 형식이고 그 학습 스크립트의
 재현용으로만 남긴다). `nameless_patterns` 가 없는 JSON(≤ v1.3)의 계산은 달라지지 않는다.
 
-서비스 기본 모델(2026-12-02, §7-24): DEFAULT_MODEL_PATH = `shared/model/risk_model_v1.4.14.json`
-(MODEL_VERSION risk_model_v1.4.14) — v1.4.13 에서 판 이름과 설명(meta.rules)만 다르다: 엔진 규칙의
+서비스 기본 모델(2026-12-02, §7-25): DEFAULT_MODEL_PATH = `shared/model/risk_model_v1.4.15.json`
+(MODEL_VERSION risk_model_v1.4.15) — v1.4.14 에서 판 이름·관념 단독 기준
+(standalone_thresholds.x3_d 0.8665 → 0.831 — 새 무관한 사전어 1,113 의 1% 문턱)·그 설명
+(standalone_reason.x3_d·meta.x3_standalone)만 다르다. 엔진 규칙은 v1.4.14 그대로(MARKLENS_RULES 를
+비우거나 v1.4.14 면 이 판). 되돌리기 MARKLENS_RISK_MODEL=shared/model/risk_model_v1.4.14.json.
+v1.4.14(`risk_model_v1.4.14.json`, V1414_MODEL_PATH — §7-24)는 v1.4.13 에서 판 이름과 설명
+(meta.rules)만 다르다: 엔진 규칙의
 판 v1.4.14(src.rules — v1.4.13 의 항목 + 닮은 글자·음절마다 띄운 이름·X1 가운데 포함·X1 어순이 바뀐
 결합·회사 형태를 뗀 이름을 후보 풀과 유명 상표 확인에도). 되돌리기 MARKLENS_RULES=v1.4.13(v1.4.13 —
 §7-23: v1.4.12 의 항목 + 붙여 쓴 회사 형태·종합 판매업·같은 약한 낱말의 관념 상한·기능어 les). 그 밖
@@ -127,7 +132,8 @@ __all__ = [
     "DEFAULT_MODEL_PATH", "V13_MODEL_PATH", "V14_MODEL_PATH", "V141_MODEL_PATH",
     "V142_MODEL_PATH", "V143_MODEL_PATH", "V145_MODEL_PATH", "V146_MODEL_PATH", "V147_MODEL_PATH",
     "V148_MODEL_PATH", "V149_MODEL_PATH", "V1410_MODEL_PATH", "V1411_MODEL_PATH",
-    "V1412_MODEL_PATH", "V1413_MODEL_PATH", "V1414_MODEL_PATH", "ENV_MODEL_PATH",
+    "V1412_MODEL_PATH", "V1413_MODEL_PATH", "V1414_MODEL_PATH", "V1415_MODEL_PATH",
+    "ENV_MODEL_PATH",
     "ENV_X3_SCORER",
     "ENV_FAMOUS_TOKENS", "ENV_RULES", "SETTING_MODEL_PATHS", "RULES_MODEL_PATHS", "model_path_for",
     "famous_tokens_of", "rules_of", "x3_scorer_of",
@@ -170,7 +176,9 @@ V1412_MODEL_PATH = REPO_ROOT / "shared" / "model" / "risk_model_v1.4.12.json"
 V1413_MODEL_PATH = REPO_ROOT / "shared" / "model" / "risk_model_v1.4.13.json"
 # 판 이름과 설명만 v1.4.13 과 다름 — 엔진 규칙의 판 v1.4.14(src.rules, §7-24)
 V1414_MODEL_PATH = REPO_ROOT / "shared" / "model" / "risk_model_v1.4.14.json"
-DEFAULT_MODEL_PATH = V1414_MODEL_PATH  # 서비스 기본 모델(2026-12-02 부터 v1.4.14)
+# 판 이름·관념 단독 기준(0.8665 → 0.831)·그 설명만 v1.4.14 와 다름 — 엔진 규칙은 v1.4.14(§7-25)
+V1415_MODEL_PATH = REPO_ROOT / "shared" / "model" / "risk_model_v1.4.15.json"
+DEFAULT_MODEL_PATH = V1415_MODEL_PATH  # 서비스 기본 모델(2026-12-02 부터 v1.4.15)
 ENV_MODEL_PATH = "MARKLENS_RISK_MODEL"
 # 되돌리기 설정(backend 설정과 같은 환경 변수) — 경로를 따로 주지 않으면 설정 조합의 모델을 쓴다
 ENV_X3_SCORER = "MARKLENS_X3_SCORER"  # labse(기본)·minilm
@@ -178,36 +186,37 @@ ENV_FAMOUS_TOKENS = "MARKLENS_FAMOUS_TOKENS"  # registry(기본)·legacy
 ENV_RULES = "MARKLENS_RULES"  # v1.4.14(기본)·v1.4.13·v1.4.12·v1.4.11·v1.4.10·v1.4.9 — src.rules
 # (관념 점수 방식, 유명 예외 낱말) → 계수 JSON. minilm 만 켠 조합(registry)은 v1.4.7 — 엔진이 기동
 # 로그에 경고한다(유명 예외 낱말은 새 목록인데 계수 파일은 그 전 판). (labse, registry) 는 엔진
-# 규칙의 판(MARKLENS_RULES)에 따라 v1.4.14·v1.4.13·v1.4.12·v1.4.11·v1.4.10·v1.4.9
-# (RULES_MODEL_PATHS)
-SETTING_MODEL_PATHS = {("labse", "registry"): V1414_MODEL_PATH,
+# 규칙의 판(MARKLENS_RULES)에 따라 v1.4.15(규칙 v1.4.14)·v1.4.13·v1.4.12·v1.4.11·v1.4.10·v1.4.9
+# (RULES_MODEL_PATHS — v1.4.14 JSON 은 MARKLENS_RISK_MODEL 로만)
+SETTING_MODEL_PATHS = {("labse", "registry"): V1415_MODEL_PATH,
                        ("labse", "legacy"): V148_MODEL_PATH,
                        ("minilm", "legacy"): V147_MODEL_PATH,
                        ("minilm", "registry"): V147_MODEL_PATH}
-RULES_MODEL_PATHS = {"v1.4.14": V1414_MODEL_PATH, "v1.4.13": V1413_MODEL_PATH,
+RULES_MODEL_PATHS = {"v1.4.14": V1415_MODEL_PATH, "v1.4.13": V1413_MODEL_PATH,
                      "v1.4.12": V1412_MODEL_PATH,
                      "v1.4.11": V1411_MODEL_PATH,
                      "v1.4.10": V1410_MODEL_PATH, "v1.4.9": V149_MODEL_PATH}
-MODEL_VERSION = "risk_model_v1.4.14"  # 서비스 기본 모델의 버전
+MODEL_VERSION = "risk_model_v1.4.15"  # 서비스 기본 모델의 버전
 SUPPORTED_VERSIONS = ("risk_model_v1", "risk_model_v1.1", "risk_model_v1.2", "risk_model_v1.2.1",
                       "risk_model_v1.3", "risk_model_v1.4", "risk_model_v1.4.1",
                       "risk_model_v1.4.2", "risk_model_v1.4.3", "risk_model_v1.4.5",
                       "risk_model_v1.4.6", "risk_model_v1.4.7", "risk_model_v1.4.8",
                       "risk_model_v1.4.9", "risk_model_v1.4.10", "risk_model_v1.4.11",
                       "risk_model_v1.4.12", "risk_model_v1.4.13", "risk_model_v1.4.14",
-                      "risk_model_v1.5")
+                      "risk_model_v1.4.15", "risk_model_v1.5")
 # 관념 단독 규칙 기준값이 LaBSE 조각 비교(labse)의 척도인 계수 JSON — 그 밖은 v1.4.7 까지의
 # MiniLM(minilm) 척도(x3_scorer_of)
 LABSE_SCALE_VERSIONS = ("risk_model_v1.4.8", "risk_model_v1.4.9", "risk_model_v1.4.10",
                         "risk_model_v1.4.11", "risk_model_v1.4.12", "risk_model_v1.4.13",
-                        "risk_model_v1.4.14")
+                        "risk_model_v1.4.14", "risk_model_v1.4.15")
 # 유명 예외 낱말이 등록부 기준 목록(registry)인 판 — 그 밖은 옛 목록(legacy)
 REGISTRY_TOKEN_VERSIONS = ("risk_model_v1.4.9", "risk_model_v1.4.10", "risk_model_v1.4.11",
-                           "risk_model_v1.4.12", "risk_model_v1.4.13", "risk_model_v1.4.14")
+                           "risk_model_v1.4.12", "risk_model_v1.4.13", "risk_model_v1.4.14",
+                           "risk_model_v1.4.15")
 # 계수 JSON 의 판 → 그 판이 맞춰진 엔진 규칙의 판(src.rules) — 그 밖은 v1.4.9 까지의 규칙(rules_of)
 RULES_OF_VERSION = {"risk_model_v1.4.10": "v1.4.10", "risk_model_v1.4.11": "v1.4.11",
                     "risk_model_v1.4.12": "v1.4.12", "risk_model_v1.4.13": "v1.4.13",
-                    "risk_model_v1.4.14": "v1.4.14"}
+                    "risk_model_v1.4.14": "v1.4.14", "risk_model_v1.4.15": "v1.4.14"}
 AXIS_VERSIONS_KEY = "axis_versions"  # 계수가 학습된 축 정의의 버전(없으면 모두 1)
 LOGO_FLOOR_KEY = "logo_floor"  # 이름 있는 이미지 질의에 이미지만 판단 비교를 켜는 표시(v1.4.2)
 # 서비스가 이름 축을 계산할 때 쓰는 식별력 결합 규칙의 약한 토큰열 버전(없으면 1 — v1.4.3 부터 2).

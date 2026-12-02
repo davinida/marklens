@@ -270,8 +270,8 @@ def test_versions_accepted():
     assert _model(version="risk_model_v1.1")["version"] == "risk_model_v1.1"
     assert _model(version="risk_model_v1.2")["version"] == "risk_model_v1.2"
     assert _model(version="risk_model_v1.2.1")["version"] == "risk_model_v1.2.1"
-    assert rm.MODEL_VERSION == "risk_model_v1.4.14"  # 서비스 기본 모델(2026-12-02 부터)
-    assert rm.DEFAULT_MODEL_PATH == rm.V1414_MODEL_PATH
+    assert rm.MODEL_VERSION == "risk_model_v1.4.15"  # 서비스 기본 모델(2026-12-02 부터)
+    assert rm.DEFAULT_MODEL_PATH == rm.V1415_MODEL_PATH
     assert rm.V13_MODEL_PATH.name == "risk_model_v1.json"
     with pytest.raises(ValueError):
         _model(version="risk_model_v2")
@@ -589,7 +589,7 @@ def test_v14_validate_nameless_patterns():
     # name_floors 가 없는 v1.4 JSON 은 이름 결합을 검사하지 않는다(이름 없는 패턴 사이만)
     without_floors = rm.coupling_violations({**loose, "coupling": {"floors": V13_FLOORS}})
     assert without_floors and all("(이름" not in v for v in without_floors)
-    assert rm.MODEL_VERSION == "risk_model_v1.4.14"  # 서비스 기본 모델(2026-12-02 부터 v1.4.14)
+    assert rm.MODEL_VERSION == "risk_model_v1.4.15"  # 서비스 기본 모델(2026-12-02 부터 v1.4.15)
     assert "risk_model_v1.4" in rm.SUPPORTED_VERSIONS
     assert "risk_model_v1.4.1" in rm.SUPPORTED_VERSIONS
     assert "risk_model_v1.4.2" in rm.SUPPORTED_VERSIONS
@@ -1172,8 +1172,9 @@ def test_resolve_model_path_follows_the_rollback_settings(monkeypatch):
     for name in (rm.ENV_MODEL_PATH, rm.ENV_X3_SCORER, rm.ENV_FAMOUS_TOKENS, rm.ENV_RULES,
                  "MARKLENS_RULES_ITEMS"):
         monkeypatch.delenv(name, raising=False)
-    assert rm.resolve_model_path() == rm.V1414_MODEL_PATH == rm.DEFAULT_MODEL_PATH
-    assert rm.resolve_model_path(rules="v1.4.14") == rm.V1414_MODEL_PATH
+    # 규칙 v1.4.14(기본)는 계수 JSON v1.4.15(§7-25) — v1.4.14 JSON 은 MARKLENS_RISK_MODEL 로만
+    assert rm.resolve_model_path() == rm.V1415_MODEL_PATH == rm.DEFAULT_MODEL_PATH
+    assert rm.resolve_model_path(rules="v1.4.14") == rm.V1415_MODEL_PATH
     assert rm.resolve_model_path(rules="v1.4.13") == rm.V1413_MODEL_PATH
     assert rm.resolve_model_path(rules="v1.4.12") == rm.V1412_MODEL_PATH
     assert rm.resolve_model_path(rules="v1.4.11") == rm.V1411_MODEL_PATH
@@ -1183,7 +1184,7 @@ def test_resolve_model_path_follows_the_rollback_settings(monkeypatch):
     assert rm.resolve_model_path(famous_tokens="legacy") == rm.V148_MODEL_PATH
     assert rm.resolve_model_path(x3_scorer="minilm", famous_tokens="legacy") == rm.V147_MODEL_PATH
     assert rm.resolve_model_path(x3_scorer="minilm") == rm.V147_MODEL_PATH
-    assert rm.resolve_model_path(x3_scorer="labse") == rm.V1414_MODEL_PATH
+    assert rm.resolve_model_path(x3_scorer="labse") == rm.V1415_MODEL_PATH
     monkeypatch.setenv(rm.ENV_RULES, "v1.4.10")
     assert rm.resolve_model_path() == rm.V1410_MODEL_PATH
     monkeypatch.delenv(rm.ENV_RULES)
@@ -1207,6 +1208,9 @@ def test_resolve_model_path_follows_the_rollback_settings(monkeypatch):
     assert rm.rules_of(rm.load_model(rm.V1412_MODEL_PATH)) == "v1.4.12"
     assert rm.rules_of(rm.load_model(rm.V1413_MODEL_PATH)) == "v1.4.13"
     assert rm.rules_of(rm.load_model(rm.V1414_MODEL_PATH)) == "v1.4.14"
+    assert rm.rules_of(rm.load_model(rm.V1415_MODEL_PATH)) == "v1.4.14"
+    assert rm.famous_tokens_of(rm.load_model(rm.V1415_MODEL_PATH)) == "registry"
+    assert rm.x3_scorer_of(rm.load_model(rm.V1415_MODEL_PATH)) == "labse"
     assert rm.famous_tokens_of(rm.load_model(rm.V1414_MODEL_PATH)) == "registry"
     assert rm.x3_scorer_of(rm.load_model(rm.V1414_MODEL_PATH)) == "labse"
     assert rm.famous_tokens_of(rm.load_model(rm.V1413_MODEL_PATH)) == "registry"
@@ -1313,8 +1317,43 @@ def test_shipped_v1412_only_changes_the_version_and_description():
         assert rm.risk_score(features, model) == rm.risk_score(features, old)
 
 
+def test_shipped_v1415_only_changes_the_x3_standalone_threshold():
+    """서비스 기본 v1.4.15(설계 §7-25, 2026-12-02): v1.4.14 JSON 에서 판 이름·관념 단독 기준
+    (standalone_thresholds.x3_d 0.8665 → 0.831)·그 설명(standalone_reason.x3_d·
+    meta.x3_standalone)만 다르다. 계수·등급 기준·엔진 규칙(v1.4.14)이 같아 관념 값이 0.831 아래·
+    0.8665 이상이면 같은 결과."""
+    if not rm.V1415_MODEL_PATH.exists() or not rm.V1414_MODEL_PATH.exists():
+        pytest.skip("v1.4.15 계수 파일 없음")
+    base = json.loads(rm.V1414_MODEL_PATH.read_text(encoding="utf-8"))
+    new = json.loads(rm.V1415_MODEL_PATH.read_text(encoding="utf-8"))
+    assert new["version"] == rm.MODEL_VERSION == "risk_model_v1.4.15"
+    assert {k for k in set(base) | set(new) if base.get(k) != new.get(k)} == {
+        "version", "meta", "standalone_thresholds", "standalone_reason"}
+    assert {k for k in set(base["meta"]) | set(new["meta"])
+            if base["meta"].get(k) != new["meta"].get(k)} == {"x3_standalone"}
+    assert {k for k, v in new["standalone_thresholds"].items()
+            if base["standalone_thresholds"][k] != v} == {"x3_d"}
+    assert {k for k, v in new["standalone_reason"].items()
+            if base["standalone_reason"][k] != v} == {"x3_d"}
+    assert base["standalone_thresholds"]["x3_d"] == 0.8665
+    assert new["standalone_thresholds"]["x3_d"] == 0.831
+    note = new["meta"]["x3_standalone"]
+    assert note["derived_from"] == base["version"] and note["x3_d"] == {"before": 0.8665,
+                                                                          "after": 0.831}
+    assert rm.rules_of(new) == rm.rules_of(base) == "v1.4.14"
+    old, model = rm.load_model(rm.V1414_MODEL_PATH), rm.load_model(rm.V1415_MODEL_PATH)
+    plain = {"x1_d": 0.2, "x2_text_d": 0.3, "has_meaning_both": True, "mark_type": "문자"}
+    for features in ({**plain, "x3_d": 0.82}, {**plain, "x3_d": 0.9},
+                     {"x2_whole": 0.9, "x4": 0.0, "mark_type": "도형"}, {}):
+        assert rm.risk_score(features, model) == rm.risk_score(features, old)
+    between = {**plain, "x3_d": 0.85}  # 새 기준 이상·옛 기준 아래 — 관념 단독 규칙이 새로 켜짐
+    assert rm.risk_score(between, old).grade != "검토 권장"
+    assert rm.risk_score(between, model).grade == "검토 권장"
+
+
 def test_shipped_v1414_only_changes_the_version_and_description():
-    """서비스 기본 v1.4.14(설계 §7-24, 2026-12-02): v1.4.13 JSON 에서 판 이름과 설명(meta.rules —
+    """v1.4.14(설계 §7-24, 2026-12-02 — 지금은 되돌리기 MARKLENS_RISK_MODEL=…v1.4.14.json):
+    v1.4.13 JSON 에서 판 이름과 설명(meta.rules —
     엔진 규칙의 판과 항목)만 다르다. 계수·기준·규칙 표시가 같아 같은 특징이면 같은 결과."""
     from src import rules
 
@@ -1322,7 +1361,7 @@ def test_shipped_v1414_only_changes_the_version_and_description():
         pytest.skip("v1.4.14 계수 파일 없음")
     base = json.loads(rm.V1413_MODEL_PATH.read_text(encoding="utf-8"))
     new = json.loads(rm.V1414_MODEL_PATH.read_text(encoding="utf-8"))
-    assert new["version"] == rm.MODEL_VERSION == "risk_model_v1.4.14"
+    assert new["version"] == "risk_model_v1.4.14"
     assert {k for k in set(base) | set(new) if base.get(k) != new.get(k)} == {"version", "meta"}
     assert {k for k in set(base["meta"]) | set(new["meta"])
             if base["meta"].get(k) != new["meta"].get(k)} == {"rules"}

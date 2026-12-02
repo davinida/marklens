@@ -544,6 +544,54 @@ def cprime_capped(grade: str, *, pair_plain: bool, similarity: float | None, lim
     return GRADES.index(grade) > GRADES.index(CAP_GRADE)
 
 
+# C''(통합 모델 설계 §7-25 — 시험했지만 넣지 않음, 한계 정리 M-1): C' 와 같은 상한이되 '이름이 거의
+# 같음'을 ① 이름 전체·문자 종류별 부분(한글과 영문을 함께 쓴 이름의 한글 부분·영문 부분)의 모든 짝
+# 가운데 통째 소리나 같은 문자끼리의 통째 철자가 기준값(0.8) 이상이거나 ② 후보의 붙여 쓴 꼴·통째
+# 읽기가 질의의 것을 품음(질의가 짧으면 아님)으로 본다. 엔진 쪽 구현(시험한 것 — 시험 항목
+# descriptive_cap)은 저장소 밖 패치로 보관(~/marklens-archive/coef-dec/M1/).
+CPP_LIMIT = 0.8
+
+
+def cpp_parts(key: str) -> tuple[str, ...]:
+    """붙여 쓴 꼴의 문자 종류별 부분 — 한글과 영문이 함께 있을 때만 (한글 부분, 영문 부분)."""
+    from src import famous_check as fc
+
+    by_script: dict[str, str] = {}
+    for piece in fc.split_pieces(key):
+        kind = fc._char_class(piece[0])  # noqa: SLF001 — 판정 모듈의 문자 종류(읽기만)
+        if kind in ("H", "L"):
+            by_script[kind] = by_script.get(kind, "") + piece
+    return (by_script["H"], by_script["L"]) if len(by_script) == 2 else ()
+
+
+def cpp_similarity(name_a: str, name_b: str) -> float:
+    """이름 전체와 문자 종류별 부분의 모든 짝 가운데 가장 큰 통째 값(①)."""
+    from src import famous_check as fc
+
+    key_a, key_b = fc.text_key(name_a), fc.text_key(name_b)
+    if not key_a or not key_b:
+        return 0.0
+    return max(cprime_similarity(a, b) for a in (key_a, *cpp_parts(key_a))
+               for b in (key_b, *cpp_parts(key_b)))
+
+
+def cpp_contains(query: str, candidate: str) -> bool:
+    """후보가 질의 이름을 품는가(②) — 붙여 쓴 꼴이나 통째 읽기로. 짧은 질의는 아님."""
+    from src import famous_check as fc
+
+    key_q, key_c = fc.text_key(query), fc.text_key(candidate)
+    if not key_q or not key_c or fc.length_class(key_q) == fc.LENGTH_SHORT:
+        return False
+    if key_q in key_c:
+        return True
+    readings_c = fc.whole_readings(key_c)
+    return any(reading in other for reading in fc.whole_readings(key_q) for other in readings_c)
+
+
+def cpp_near_same(query: str, candidate: str, limit: float = CPP_LIMIT) -> bool:
+    return cpp_similarity(query, candidate) >= limit or cpp_contains(query, candidate)
+
+
 def command_cpairs(args) -> int:
     root = Path(args.root).resolve()
     sys.path[:0] = [str(root / "ml"), str(root)]
@@ -609,6 +657,14 @@ def command_cpairs(args) -> int:
                                                    similarity=whole, limit=limit)
             grade = CAP_GRADE if capped else named
             out[f"C'{limit}"] = max(grade, image, key=rm.GRADES.index) if image else grade
+        # C''(통합 모델 설계 §7-25 — 넣지 않음): 이름 전체·문자 종류별 부분의 통째 값이 기준값
+        # 이상이거나 후보가 질의를 품으면 거의 같음(위 cpp_*)
+        near = (cpp_near_same(name_a, name_b) if query_plain and pair_plain else None)
+        out["거의_같음(C'')"] = near
+        capped = (query_plain and pair_plain and near is False
+                  and GRADES.index(named) > GRADES.index(CAP_GRADE))
+        grade = CAP_GRADE if capped else named
+        out["C''"] = max(grade, image, key=rm.GRADES.index) if image else grade
         return out
 
     case_ids = {query.key.split(":")[1] for query in context["A"]}
@@ -641,7 +697,7 @@ def command_cpairs(args) -> int:
     out = {"시각": _now(), "모델": model.get("version"), "학습_특징": str(features_dir),
            "인용상표": cited, "분쟁_쌍": disputes,
            "요약": {variant: summary(variant) for variant in
-                  ("K", *(f"C'{limit}" for limit in CAP_LIMITS))}}
+                  ("K", *(f"C'{limit}" for limit in CAP_LIMITS), "C''")}}
     path = Path(args.out) / f"{args.label}_cpairs.json"
     _write(path, out)
     print(json.dumps({k: {kk: vv for kk, vv in v.items() if kk != "인용상표_내려간_쌍"}

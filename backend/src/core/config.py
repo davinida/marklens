@@ -212,7 +212,8 @@ class Settings(BaseSettings):
     # 관념 점수 방식(2026-11-29, 통합 모델 v1.4.8): labse(기본) = LaBSE + 결함 둘 수정 + DB 이름
     # 조각 비교(ml/src/axes/x3_pieces.py) · minilm = v1.4.7 그대로(MiniLM, 이름 전체, 기준선
     # 0.3313)로 되돌린다. 통합 모델 계수 JSON(MARKLENS_RISK_MODEL 을 따로 주지 않으면)과 아래 하한의
-    # 기본값도 이 설정을 따른다 — labse 는 v1.4.8(관념 단독 규칙 0.8665), minilm 은 v1.4.7(0.7707).
+    # 기본값도 이 설정을 따른다 — labse 는 v1.4.8 부터의 판(지금 기본 v1.4.15 — 관념 단독 규칙
+    # 0.831, v1.4.8–v1.4.14 는 0.8665), minilm 은 v1.4.7(0.7707).
     x3_scorer: str = Field(default="labse", validation_alias="MARKLENS_X3_SCORER")
     # 관념 후보 풀(상위 5)·뜻 유사 목록(/semantic-search)의 점수 하한(0.0~1.0, 재보정 점수). 비우면
     # 방식의 기본값 — labse 0.7552(관념 점수 방식 3차 비교: 무관한 질의 287개의 5% 문턱 0.75510,

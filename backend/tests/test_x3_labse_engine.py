@@ -55,13 +55,13 @@ def _settings(**env: str) -> list[str]:
 
 
 def test_settings_follow_the_scorer():
-    assert _settings() == ["labse", "0.7552", "risk_model_v1.4.14.json"]
+    assert _settings() == ["labse", "0.7552", "risk_model_v1.4.15.json"]
     assert _settings(MARKLENS_RULES="v1.4.13") == ["labse", "0.7552", "risk_model_v1.4.13.json"]
     assert _settings(MARKLENS_RULES="v1.4.12") == ["labse", "0.7552", "risk_model_v1.4.12.json"]
     assert _settings(MARKLENS_RULES="v1.4.11") == ["labse", "0.7552", "risk_model_v1.4.11.json"]
     assert _settings(MARKLENS_RULES="v1.4.10") == ["labse", "0.7552", "risk_model_v1.4.10.json"]
     assert _settings(MARKLENS_RULES="v1.4.9") == ["labse", "0.7552", "risk_model_v1.4.9.json"]
-    assert _settings(MARKLENS_RULES=" V1.4.14 ") == ["labse", "0.7552", "risk_model_v1.4.14.json"]
+    assert _settings(MARKLENS_RULES=" V1.4.14 ") == ["labse", "0.7552", "risk_model_v1.4.15.json"]
     assert _settings(MARKLENS_FAMOUS_TOKENS="legacy") == ["labse", "0.7552",
                                                          "risk_model_v1.4.8.json"]
     assert _settings(MARKLENS_X3_SCORER="minilm", MARKLENS_FAMOUS_TOKENS="legacy") == [
@@ -69,7 +69,10 @@ def test_settings_follow_the_scorer():
     assert _settings(MARKLENS_X3_SCORER="minilm") == ["minilm", "0.55", "risk_model_v1.4.7.json"]
     assert _settings(MARKLENS_X3_SCORER="MiniLM", MARKLENS_X3_MIN_SCORE="0.6") == [
         "minilm", "0.6", "risk_model_v1.4.7.json"]
-    assert _settings(MARKLENS_X3_MIN_SCORE="") == ["labse", "0.7552", "risk_model_v1.4.14.json"]
+    assert _settings(MARKLENS_X3_MIN_SCORE="") == ["labse", "0.7552", "risk_model_v1.4.15.json"]
+    # v1.4.14 JSON(관념 단독 0.8665)은 따로 준 경로로만 — v1.4.15 의 되돌리기(§7-25)
+    assert _settings(MARKLENS_RISK_MODEL=str(REPO_ROOT / "shared/model/risk_model_v1.4.14.json")
+                     )[2] == "risk_model_v1.4.14.json"
     assert _settings(MARKLENS_RISK_MODEL=str(REPO_ROOT / "shared/model/risk_model_v1.4.6.json"),
                      MARKLENS_X3_SCORER="minilm")[2] == "risk_model_v1.4.6.json"
 
@@ -279,7 +282,8 @@ def test_settings_mismatch_blocks_only_undocumented_combinations(monkeypatch):
     models = {path: ms.rm.load_model(path) for path in
               (ms.rm.V147_MODEL_PATH, ms.rm.V148_MODEL_PATH, ms.rm.V149_MODEL_PATH,
                ms.rm.V1410_MODEL_PATH, ms.rm.V1411_MODEL_PATH, ms.rm.V1412_MODEL_PATH,
-               ms.rm.V1413_MODEL_PATH, ms.rm.V1414_MODEL_PATH, ms.rm.V146_MODEL_PATH)}
+               ms.rm.V1413_MODEL_PATH, ms.rm.V1414_MODEL_PATH, ms.rm.V1415_MODEL_PATH,
+               ms.rm.V146_MODEL_PATH)}
     monkeypatch.delenv(ms.rm.ENV_MODEL_PATH, raising=False)
 
     def mismatch(scorer: str, tokens: str, rules: str, path) -> str | None:
@@ -288,7 +292,7 @@ def test_settings_mismatch_blocks_only_undocumented_combinations(monkeypatch):
         monkeypatch.setattr(config, "RULES", rules)
         return ms.settings_mismatch(models[path])
 
-    documented = [("labse", "registry", "v1.4.14", ms.rm.V1414_MODEL_PATH),
+    documented = [("labse", "registry", "v1.4.14", ms.rm.V1415_MODEL_PATH),
                   ("labse", "registry", "v1.4.13", ms.rm.V1413_MODEL_PATH),
                   ("labse", "registry", "v1.4.12", ms.rm.V1412_MODEL_PATH),
                   ("labse", "registry", "v1.4.11", ms.rm.V1411_MODEL_PATH),
