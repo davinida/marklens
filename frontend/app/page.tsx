@@ -12,6 +12,7 @@ import SearchForm, {
 import { ANNOUNCE_TEXT, moveFocus, resultAnnouncement, type FocusTarget } from "@/lib/announce";
 import { searchV2, type SearchV2Response } from "@/lib/api";
 import { loadingKind } from "@/lib/loading";
+import { hasLargeMargin, marginOf } from "@/lib/margin";
 import { useObjectUrl } from "@/lib/useObjectUrl";
 
 type Phase =
@@ -247,6 +248,7 @@ export default function Home() {
           <ResultViewV2
             result={phase.data}
             queryPreview={queryPreview}
+            largeMargin={hasLargeMargin(marginOf(draft?.file))}
             queryHasName={Boolean(draft?.markName)}
             queryName={draft?.markName ?? null}
             onReset={resetToLogo}

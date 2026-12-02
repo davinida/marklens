@@ -270,8 +270,8 @@ def test_versions_accepted():
     assert _model(version="risk_model_v1.1")["version"] == "risk_model_v1.1"
     assert _model(version="risk_model_v1.2")["version"] == "risk_model_v1.2"
     assert _model(version="risk_model_v1.2.1")["version"] == "risk_model_v1.2.1"
-    assert rm.MODEL_VERSION == "risk_model_v1.4.13"  # 서비스 기본 모델(2026-12-02 부터)
-    assert rm.DEFAULT_MODEL_PATH == rm.V1413_MODEL_PATH
+    assert rm.MODEL_VERSION == "risk_model_v1.4.14"  # 서비스 기본 모델(2026-12-02 부터)
+    assert rm.DEFAULT_MODEL_PATH == rm.V1414_MODEL_PATH
     assert rm.V13_MODEL_PATH.name == "risk_model_v1.json"
     with pytest.raises(ValueError):
         _model(version="risk_model_v2")
@@ -589,7 +589,7 @@ def test_v14_validate_nameless_patterns():
     # name_floors 가 없는 v1.4 JSON 은 이름 결합을 검사하지 않는다(이름 없는 패턴 사이만)
     without_floors = rm.coupling_violations({**loose, "coupling": {"floors": V13_FLOORS}})
     assert without_floors and all("(이름" not in v for v in without_floors)
-    assert rm.MODEL_VERSION == "risk_model_v1.4.13"  # 서비스 기본 모델(2026-12-02 부터 v1.4.13)
+    assert rm.MODEL_VERSION == "risk_model_v1.4.14"  # 서비스 기본 모델(2026-12-02 부터 v1.4.14)
     assert "risk_model_v1.4" in rm.SUPPORTED_VERSIONS
     assert "risk_model_v1.4.1" in rm.SUPPORTED_VERSIONS
     assert "risk_model_v1.4.2" in rm.SUPPORTED_VERSIONS
@@ -1172,7 +1172,8 @@ def test_resolve_model_path_follows_the_rollback_settings(monkeypatch):
     for name in (rm.ENV_MODEL_PATH, rm.ENV_X3_SCORER, rm.ENV_FAMOUS_TOKENS, rm.ENV_RULES,
                  "MARKLENS_RULES_ITEMS"):
         monkeypatch.delenv(name, raising=False)
-    assert rm.resolve_model_path() == rm.V1413_MODEL_PATH == rm.DEFAULT_MODEL_PATH
+    assert rm.resolve_model_path() == rm.V1414_MODEL_PATH == rm.DEFAULT_MODEL_PATH
+    assert rm.resolve_model_path(rules="v1.4.14") == rm.V1414_MODEL_PATH
     assert rm.resolve_model_path(rules="v1.4.13") == rm.V1413_MODEL_PATH
     assert rm.resolve_model_path(rules="v1.4.12") == rm.V1412_MODEL_PATH
     assert rm.resolve_model_path(rules="v1.4.11") == rm.V1411_MODEL_PATH
@@ -1182,7 +1183,7 @@ def test_resolve_model_path_follows_the_rollback_settings(monkeypatch):
     assert rm.resolve_model_path(famous_tokens="legacy") == rm.V148_MODEL_PATH
     assert rm.resolve_model_path(x3_scorer="minilm", famous_tokens="legacy") == rm.V147_MODEL_PATH
     assert rm.resolve_model_path(x3_scorer="minilm") == rm.V147_MODEL_PATH
-    assert rm.resolve_model_path(x3_scorer="labse") == rm.V1413_MODEL_PATH
+    assert rm.resolve_model_path(x3_scorer="labse") == rm.V1414_MODEL_PATH
     monkeypatch.setenv(rm.ENV_RULES, "v1.4.10")
     assert rm.resolve_model_path() == rm.V1410_MODEL_PATH
     monkeypatch.delenv(rm.ENV_RULES)
@@ -1205,6 +1206,9 @@ def test_resolve_model_path_follows_the_rollback_settings(monkeypatch):
     assert rm.rules_of(rm.load_model(rm.V1411_MODEL_PATH)) == "v1.4.11"
     assert rm.rules_of(rm.load_model(rm.V1412_MODEL_PATH)) == "v1.4.12"
     assert rm.rules_of(rm.load_model(rm.V1413_MODEL_PATH)) == "v1.4.13"
+    assert rm.rules_of(rm.load_model(rm.V1414_MODEL_PATH)) == "v1.4.14"
+    assert rm.famous_tokens_of(rm.load_model(rm.V1414_MODEL_PATH)) == "registry"
+    assert rm.x3_scorer_of(rm.load_model(rm.V1414_MODEL_PATH)) == "labse"
     assert rm.famous_tokens_of(rm.load_model(rm.V1413_MODEL_PATH)) == "registry"
     assert rm.x3_scorer_of(rm.load_model(rm.V1413_MODEL_PATH)) == "labse"
     assert rm.famous_tokens_of(rm.load_model(rm.V1412_MODEL_PATH)) == "registry"
@@ -1309,22 +1313,45 @@ def test_shipped_v1412_only_changes_the_version_and_description():
         assert rm.risk_score(features, model) == rm.risk_score(features, old)
 
 
-def test_shipped_v1413_only_changes_the_version_and_description():
-    """서비스 기본 v1.4.13(설계 §7-23, 2026-12-02): v1.4.12 JSON 에서 판 이름과 설명(meta.rules —
+def test_shipped_v1414_only_changes_the_version_and_description():
+    """서비스 기본 v1.4.14(설계 §7-24, 2026-12-02): v1.4.13 JSON 에서 판 이름과 설명(meta.rules —
     엔진 규칙의 판과 항목)만 다르다. 계수·기준·규칙 표시가 같아 같은 특징이면 같은 결과."""
     from src import rules
 
-    if not rm.V1413_MODEL_PATH.exists() or not rm.V1412_MODEL_PATH.exists():
-        pytest.skip("v1.4.13 계수 파일 없음")
-    base = json.loads(rm.V1412_MODEL_PATH.read_text(encoding="utf-8"))
-    new = json.loads(rm.V1413_MODEL_PATH.read_text(encoding="utf-8"))
-    assert new["version"] == rm.MODEL_VERSION == "risk_model_v1.4.13"
+    if not rm.V1414_MODEL_PATH.exists() or not rm.V1413_MODEL_PATH.exists():
+        pytest.skip("v1.4.14 계수 파일 없음")
+    base = json.loads(rm.V1413_MODEL_PATH.read_text(encoding="utf-8"))
+    new = json.loads(rm.V1414_MODEL_PATH.read_text(encoding="utf-8"))
+    assert new["version"] == rm.MODEL_VERSION == "risk_model_v1.4.14"
     assert {k for k in set(base) | set(new) if base.get(k) != new.get(k)} == {"version", "meta"}
     assert {k for k in set(base["meta"]) | set(new["meta"])
             if base["meta"].get(k) != new["meta"].get(k)} == {"rules"}
     note = new["meta"]["rules"]
     assert note["derived_from"] == base["version"] and note["rules"] == rules.CURRENT
     assert note["items"] == list(rules.ITEMS)
+    assert rm.rules_of(new) == "v1.4.14" and rm.rules_of(base) == "v1.4.13"
+    old, model = rm.load_model(rm.V1413_MODEL_PATH), rm.load_model(rm.V1414_MODEL_PATH)
+    for features in ({"x1_d": 0.2, "x2_text_d": 0.3, "x3_d": 0.9, "has_meaning_both": True,
+                      "mark_type": "문자"}, {"x2_whole": 0.9, "x4": 0.0, "mark_type": "도형"}, {}):
+        assert rm.risk_score(features, model) == rm.risk_score(features, old)
+
+
+def test_shipped_v1413_only_changes_the_version_and_description():
+    """v1.4.13(설계 §7-23, 2026-12-02 — 지금은 되돌리기 MARKLENS_RULES=v1.4.13): v1.4.12 JSON
+    에서 판 이름과 설명(meta.rules — 엔진 규칙의 판과 항목)만 다르다."""
+    from src import rules
+
+    if not rm.V1413_MODEL_PATH.exists() or not rm.V1412_MODEL_PATH.exists():
+        pytest.skip("v1.4.13 계수 파일 없음")
+    base = json.loads(rm.V1412_MODEL_PATH.read_text(encoding="utf-8"))
+    new = json.loads(rm.V1413_MODEL_PATH.read_text(encoding="utf-8"))
+    assert new["version"] == "risk_model_v1.4.13"
+    assert {k for k in set(base) | set(new) if base.get(k) != new.get(k)} == {"version", "meta"}
+    assert {k for k in set(base["meta"]) | set(new["meta"])
+            if base["meta"].get(k) != new["meta"].get(k)} == {"rules"}
+    note = new["meta"]["rules"]
+    assert note["derived_from"] == base["version"] and note["rules"] == "v1.4.13"
+    assert note["items"] == list(rules.MODE_ITEMS["v1.4.13"])
     assert rm.rules_of(new) == "v1.4.13" and rm.rules_of(base) == "v1.4.12"
     old, model = rm.load_model(rm.V1412_MODEL_PATH), rm.load_model(rm.V1413_MODEL_PATH)
     for features in ({"x1_d": 0.2, "x2_text_d": 0.3, "x3_d": 0.9, "has_meaning_both": True,

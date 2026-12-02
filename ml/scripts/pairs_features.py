@@ -69,7 +69,12 @@ from scripts.x2_benchmark import mark_label  # noqa: E402
 from src import photo_mark, rules  # noqa: E402
 from src.axes import x3_pieces  # noqa: E402
 from src.axes import x3_semantic as x3  # noqa: E402
-from src.axes.distinctiveness import Distinctiveness, load_distinctiveness  # noqa: E402
+from src.axes.distinctiveness import (  # noqa: E402
+    Distinctiveness,
+    load_distinctiveness,
+    query_goods,
+)
+from src.axes.pair_axes import compare_rules, x1_variants  # noqa: E402
 from src.axes.x1_phonetic import has_pronunciation, phonetic_similarity  # noqa: E402
 from src.axes.x2_ortho import has_spelling, orthographic_similarity  # noqa: E402
 from src.axes.x4_goods import goods_similarity, has_goods  # noqa: E402
@@ -292,7 +297,19 @@ def _codes(value: str | None) -> frozenset[str]:
     return frozenset(c.strip() for c in (value or "").split(";") if c.strip())
 
 
-def name_axes(name_a: str, name_b_: str, goods: frozenset[str], model: Distinctiveness) -> dict:
+def name_axes(name_a: str, name_b_: str, goods: frozenset[str], model: Distinctiveness,
+              query: frozenset[str] | None = None) -> dict:
+    """쌍의 업종(goods = A ∪ B)으로 판정하되, query(A — 서비스의 질의 자리: 출원상표·쉬운 음성의
+    A — 의 유사군)를 주면 v1.4.13 general_retail_specific 의 "질의에 그 업종의 판매업 유사군이 따로
+    있는가"를 그것만으로 본다 — 서비스 compute_pair_axes 의 query_goods 와 같게(2026-12-02). 주지
+    않으면 예전처럼 goods 로(이 함수를 직접 부르는 옛 확인 스크립트)."""
+    if query is None:
+        return _name_axes(name_a, name_b_, goods, model)
+    with query_goods(query):
+        return _name_axes(name_a, name_b_, goods, model)
+
+
+def _name_axes(name_a: str, name_b_: str, goods: frozenset[str], model: Distinctiveness) -> dict:
     """이름 축 5종 + 식별력 적용판 3종 + 요부 플래그. 이름이 하나라도 비면 빈 칸.
 
     서비스(ml/src/axes/pair_axes.py::compute_pair_axes, 계약 v2 E-2)와 같은 식이어야 한다 — 고시
@@ -301,8 +318,10 @@ def name_axes(name_a: str, name_b_: str, goods: frozenset[str], model: Distincti
     같은
     토큰을 받는다(회귀 테스트 ml/tests/test_pair_axes.py).
     """
-    name_a = model.split_goods_suffix(name_a or "")
-    name_b_ = model.split_goods_suffix(name_b_ or "")
+    # (v1.4.14 latin_confusables·syllable_join) 서비스 compare_name 의 규칙 부분 — 꺼져
+    # 있으면 그대로
+    name_a = model.split_goods_suffix(compare_rules(name_a or ""))
+    name_b_ = model.split_goods_suffix(compare_rules(name_b_ or ""))
     # 유명 표기의 조각이 쌍의 공통 약한 낱말이면 이 쌍만 조각으로(v1.4.11 famous_piece_generic —
     # 서비스 compute_pair_axes 와 같게, 되돌리기 MARKLENS_RULES=v1.4.10)
     name_a, name_b_ = model.pair_names(name_a, name_b_, goods or None)
@@ -318,11 +337,13 @@ def name_axes(name_a: str, name_b_: str, goods: frozenset[str], model: Distincti
     generic = model.pair_generic(name_a, name_b_, goods or None, weak_run_version=WEAK_RUN_VERSION)
     short_near = rules.enabled("short_spelling")
     out.update({
-        "x1": _fmt(phonetic_similarity(name_a, name_b_)),
+        # X1 변형(v1.4.14 x1_* — 서비스 pair_axes 와 같게, 꺼져 있으면 빈 집합)
+        "x1": _fmt(phonetic_similarity(name_a, name_b_, variants=x1_variants())),
         # 짧은 낱말 규칙(v1.4.10 — 서비스 pair_axes 와 같게, 되돌리기 MARKLENS_RULES=v1.4.9)
         "x2_text": _fmt(orthographic_similarity(name_a, name_b_, short_near=short_near)),
         "x3": _fmt(gated), "x3_raw": _fmt(raw),
-        "x1_d": _fmt(phonetic_similarity(name_a, name_b_, extra_generic=generic)),
+        "x1_d": _fmt(phonetic_similarity(name_a, name_b_, extra_generic=generic,
+                                         variants=x1_variants())),
         "x2_text_d": _fmt(orthographic_similarity(name_a, name_b_, extra_generic=generic,
                                                   short_near=short_near)),
         "x2_text_v2": _fmt(orthographic_similarity(name_a, name_b_, version=2)),
@@ -350,7 +371,8 @@ def build_row(row: dict, image_row: dict | None, model: Distinctiveness,
     x4 = _float(row.get("x4_goods")) if goods_ok else None
     x2_whole = _float(image_row.get("x2_whole")) if image_row else None
     x2_fig = _float(image_row.get("x2_fig")) if image_row else None
-    goods = _codes(row.get("goods_codes_this")) | _codes(row.get("goods_codes_prior"))
+    goods_this = _codes(row.get("goods_codes_this"))
+    goods = goods_this | _codes(row.get("goods_codes_prior"))
     out = {
         "심판번호": row["심판번호"], "종류": row.get("종류", ""),
         "상대번호": row.get("상표B_번호", "") or "", "최종라벨": label, "표장라벨": mark,
@@ -371,7 +393,7 @@ def build_row(row: dict, image_row: dict | None, model: Distinctiveness,
         "has_goods": int(goods_ok), "has_image": int(x2_whole is not None),
         "has_fig": int(x2_fig is not None),
     }
-    out.update(name_axes(name_a, name_b_, goods, model))
+    out.update(name_axes(name_a, name_b_, goods, model, goods_this))
     return {column: out.get(column, "") for column in COLUMNS}
 
 
@@ -409,7 +431,7 @@ def _easy_row(source: str, key: str, name_a: str, name_b_: str, goods_a: frozens
         "has_spelling_a": int(has_spelling(name_a)), "has_spelling_b": int(has_spelling(name_b_)),
         "has_goods": int(has_goods_), "has_image": 0, "has_fig": 0,
     })
-    out.update(name_axes(name_a, name_b_, goods, model))
+    out.update(name_axes(name_a, name_b_, goods, model, goods_a))
     return out
 
 

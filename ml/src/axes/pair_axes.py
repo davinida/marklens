@@ -43,12 +43,19 @@ from .. import rules
 from . import x3_pieces
 from . import x3_semantic as x3
 from .distinctiveness import DEFAULT_WEAK_RUN_VERSION, Distinctiveness, query_goods
-from .x1_phonetic import has_pronunciation, phonetic_similarity
+from .x1_phonetic import (
+    VARIANT_INNER_CONTAIN,
+    VARIANT_SWAPPED_ORDER,
+    has_pronunciation,
+    phonetic_similarity,
+)
 from .x2_ortho import DEFAULT_SPELLING_VERSION, has_spelling, orthographic_similarity
 from .x4_goods import goods_similarity, has_goods
 
-__all__ = ["RemovedToken", "PairAxes", "clean_input_name", "clean_name", "compute_pair_axes",
-           "normalize_codes"]
+__all__ = ["RemovedToken", "PairAxes", "clean_input_name", "clean_name", "compare_name",
+           "compare_rules",
+           "compute_pair_axes", "fold_confusables", "join_single_syllables", "normalize_codes",
+           "x1_variants"]
 
 _SPACES = re.compile(r"\s+")
 # 이름 속 제어 문자(유니코드 Cc — U+0000–U+001F·U+007F–U+009F, 2026-12-01 견고성 점검
@@ -57,6 +64,23 @@ _SPACES = re.compile(r"\s+")
 # 문자는 지운다. 코드 포인트로 적는다(프런트 markName.ts 와 같은 집합)
 _ANSI_CSI = re.compile(re.escape(chr(0x1B)) + r"\[[0-?]*[ -/]*[@-~]")
 _CONTROL_AS_SPACE = frozenset(map(chr, (*range(0x09, 0x0E), 0x85)))
+# (v1.4.14 latin_confusables — 한계 정리 M-19 ①, 견고성 점검 R-P2-9) 라틴 글자와 모양이 같은
+# 키릴·그리스 글자 → 라틴(작은 표, 코드 포인트로 — 소스에서 라틴과 구별되게). 측정 전에 고정.
+_CONFUSABLE_POINTS: dict[int, str] = {
+    # 키릴 대문자(라틴 A B E K M H O P C T X Y S I J 와 모양이 같은 것)
+    0x0410: "A", 0x0412: "B", 0x0415: "E", 0x041A: "K", 0x041C: "M", 0x041D: "H", 0x041E: "O",
+    0x0420: "P", 0x0421: "C", 0x0422: "T", 0x0425: "X", 0x0423: "Y", 0x0405: "S", 0x0406: "I",
+    0x0408: "J",
+    # 키릴 소문자(라틴 a e o p c y x s i j h d l 과 모양이 같은 것)
+    0x0430: "a", 0x0435: "e", 0x043E: "o", 0x0440: "p", 0x0441: "c", 0x0443: "y", 0x0445: "x",
+    0x0455: "s", 0x0456: "i", 0x0458: "j", 0x04BB: "h", 0x0501: "d", 0x04CF: "l",
+    # 그리스 대문자(라틴 A B E Z H I K M N O P T Y X 와 모양이 같은 것)·소문자 오미크론(o)
+    0x0391: "A", 0x0392: "B", 0x0395: "E", 0x0396: "Z", 0x0397: "H", 0x0399: "I", 0x039A: "K",
+    0x039C: "M", 0x039D: "N", 0x039F: "O", 0x03A1: "P", 0x03A4: "T", 0x03A5: "Y", 0x03A7: "X",
+    0x03BF: "o",
+}
+_CONFUSABLE_TABLE = str.maketrans(_CONFUSABLE_POINTS)
+_CONFUSABLE_CHARS = frozenset(map(chr, _CONFUSABLE_POINTS))
 
 
 def clean_input_name(name: object) -> str:
@@ -79,6 +103,70 @@ def clean_name(name: object) -> str:
     공백 제거(계약 §1 `name` 처리). 토큰화·대소문자는 축 함수의 normalize_name 에 맡긴다."""
     text = unicodedata.normalize("NFKC", clean_input_name(name))
     return _SPACES.sub(" ", text).strip()
+
+
+def fold_confusables(text: str) -> str:
+    """(v1.4.14 latin_confusables) 낱말(공백 단위)에 ASCII 라틴 글자가 하나 이상 있고 표의
+    키릴·그리스 닮은 글자가 섞여 있으면 그 글자를 라틴으로(STARBUCKS 의 A 자리에 키릴 A(U+0410)
+    를 넣은 이름 → STARBUCKS). 모두 키릴인
+    낱말은 그대로(다른 문자 체계의 이름)."""
+    if not any(ch in _CONFUSABLE_CHARS for ch in text):
+        return text
+    words = text.split(" ")
+    for index, word in enumerate(words):
+        if (any(ch in _CONFUSABLE_CHARS for ch in word)
+                and any(ch.isascii() and ch.isalpha() for ch in word)):
+            words[index] = word.translate(_CONFUSABLE_TABLE)
+    return " ".join(words)
+
+
+def _single_syllable(word: str) -> bool:
+    return len(word) == 1 and 0xAC00 <= ord(word) <= 0xD7A3
+
+
+def join_single_syllables(text: str) -> str:
+    """(v1.4.14 syllable_join) 한글 한 음절만으로 된 낱말이 둘 이상 이어진 구간을 붙인다
+    ("블 루 커 피" → "블루커피", "참 블 루" → "참블루"). 한글 밖 글자·두 음절 이상 낱말은 그대로."""
+    words = text.split(" ")
+    out: list[str] = []
+    run: list[str] = []
+    for word in [*words, ""]:
+        if word and _single_syllable(word):
+            run.append(word)
+            continue
+        if len(run) >= 2:
+            out.append("".join(run))
+        else:
+            out.extend(run)
+        run = []
+        if word:
+            out.append(word)
+    return " ".join(out)
+
+
+def compare_name(name: object) -> str:
+    """비교에 쓰는 이름 — clean_name 뒤 엔진 규칙(v1.4.14)의 비교용 정규화: 닮은 글자를
+    라틴으로(latin_confusables), 한 음절 낱말이 이어진 구간을 붙임(syllable_join). 축·후보 풀·관념
+    캐시·학습 특징이 쓰고, 입력 원문·화면 표시(후보 이름 — 엔진은 clean_name 의 결과를 보인다)는
+    그대로다. 항목이 꺼져 있으면 clean_name 과 같다."""
+    return compare_rules(clean_name(name))
+
+
+def compare_rules(text: str) -> str:
+    """compare_name 의 규칙 부분만(이미 다듬은 이름에) — 켜진 항목이 없으면 그대로. 학습 특징
+    (pairs_features)은 이름을 다듬지 않고 이것만 적용한다(항목을 끄면 예전 특징과 같게)."""
+    if text and rules.enabled("latin_confusables"):
+        text = fold_confusables(text)
+    if text and rules.enabled("syllable_join"):
+        text = join_single_syllables(text)
+    return text
+
+
+def x1_variants() -> frozenset[str]:
+    """엔진 규칙(v1.4.14)이 켠 X1 변형 — x1_phonetic.VARIANTS 의 이름."""
+    pairs = (("x1_inner_contain", VARIANT_INNER_CONTAIN),
+             ("x1_swapped_order", VARIANT_SWAPPED_ORDER))
+    return frozenset(variant for item, variant in pairs if rules.enabled(item))
 
 
 def normalize_codes(codes: Iterable[str] | str | None) -> frozenset[str]:
@@ -184,8 +272,8 @@ def _compute_pair_axes(
     weak_run_version: int,
     x3_scorer: str,
 ) -> PairAxes:
-    a = model.split_goods_suffix(clean_name(name_a))
-    b = model.split_goods_suffix(clean_name(name_b))
+    a = model.split_goods_suffix(compare_name(name_a))
+    b = model.split_goods_suffix(compare_name(name_b))
     codes_a, codes_b = normalize_codes(goods_a), normalize_codes(goods_b)
     goods = (codes_a | codes_b) or None
     # 유명 표기의 v1.4.9 조각이 이 쌍의 공통 약한 낱말이면 이 쌍에서만 조각으로 견준다(v1.4.11
@@ -193,7 +281,7 @@ def _compute_pair_axes(
     a, b = model.pair_names(a, b, goods)
     generic = model.pair_generic(a, b, goods, weak_run_version=weak_run_version)
 
-    x1_raw = phonetic_similarity(a, b, extra_generic=generic)
+    x1_raw = phonetic_similarity(a, b, extra_generic=generic, variants=x1_variants())
     # 짧은 낱말 규칙(v1.4.10 — ml/src/rules.py short_spelling, 되돌리기 MARKLENS_RULES=v1.4.9)
     x2_raw = orthographic_similarity(a, b, extra_generic=generic, version=spelling_version,
                                      short_near=rules.enabled("short_spelling"))

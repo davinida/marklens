@@ -54,7 +54,7 @@ def test_matches_training_name_axes(real_model, name_a, name_b, goods_a, goods_b
     """서비스 축 계산 == 학습 특징(pairs_features.name_axes) — 같은 입력에 같은 값(소수 4자리)."""
     codes_a, codes_b = _codes(goods_a), _codes(goods_b)
     axes = pa.compute_pair_axes(name_a, name_b, model=real_model, goods_a=codes_a, goods_b=codes_b)
-    ref = pf.name_axes(name_a, name_b, codes_a | codes_b, real_model)
+    ref = pf.name_axes(name_a, name_b, codes_a | codes_b, real_model, codes_a)  # A = 질의 자리
     assert f"{axes.x1_raw:.4f}" == ref["x1_d"]
     assert f"{axes.x2_text_raw:.4f}" == ref["x2_text_d"]
     assert f"{axes.x3_raw:.4f}" == ref["x3_d"]
@@ -139,7 +139,7 @@ def test_spelling_version_matches_training_columns(real_model, version):
         codes = _codes(goods)
         axes = pa.compute_pair_axes(name_a, name_b, model=real_model, goods_a=codes,
                                     goods_b=codes, spelling_version=version)
-        row = pf.name_axes(name_a, name_b, codes, real_model)
+        row = pf.name_axes(name_a, name_b, codes, real_model, codes)
         assert axes.spelling_version == version
         assert round(axes.x2_text_raw, 4) == float(row[column]), (name_a, name_b, version)
         assert axes.model_features(x2_img=None, mark_type="문자")["x2_text_version"] == version

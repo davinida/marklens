@@ -1,5 +1,7 @@
 import type { PixelCrop } from "react-image-crop";
 
+import { measureCanvasMargin, rememberMargin } from "@/lib/margin";
+
 const MAX_OUTPUT_DIMENSION = 2048;
 // 서버가 받는 최소 치수(계약 v2 §5-1, backend config.MIN_IMAGE_DIM) — 축소해도 짧은 변이 이 아래로 가지 않게
 const MIN_OUTPUT_DIMENSION = 32;
@@ -73,10 +75,14 @@ export async function cropImageFile(
   if (blob.size > MAX_OUTPUT_BYTES) {
     throw new Error("편집한 이미지가 10MB를 넘어요. 더 작은 영역을 선택해 주세요.");
   }
-  return new File([blob], outputName(sourceName), {
+  const file = new File([blob], outputName(sourceName), {
     type: "image/webp",
     lastModified: Date.now(),
   });
+  // 균일한 여백(한계 정리 M-19 ③) — 자른 결과에서 재 두고, 결과 화면이 안내할지 정한다(요청은 그대로)
+  const margin = measureCanvasMargin(canvas);
+  if (margin !== null) rememberMargin(file, margin);
+  return file;
 }
 
 export function fullImageCrop(image: HTMLImageElement): PixelCrop {
