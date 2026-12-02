@@ -47,4 +47,23 @@ describe("same-origin /api/phonetic-search", () => {
     expect(response.status).toBe(422);
     expect(fetch).not.toHaveBeenCalled();
   });
+
+  it.each([
+    [{ name: "", turnstileToken: "dev-bypass" }, "상표 이름을 1자에서 100자 사이로 입력해 주세요."],
+    [{ name: "스타박스", turnstileToken: "dev-bypass", top_k: 21 }, "결과 개수는 1개에서 20개 사이여야 해요."],
+    [{ name: "스타박스", turnstileToken: "dev-bypass", top_k: 0 }, "결과 개수는 1개에서 20개 사이여야 해요."],
+    [{ name: "스타박스" }, "자동 요청 확인을 완료해 주세요."],
+  ])("names the wrong field in the 422 sentence (%o)", async (body, detail) => {
+    const response = await phoneticSearch(
+      new Request("http://localhost/api/phonetic-search", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+    );
+
+    expect(response.status).toBe(422);
+    expect((await response.json()).detail).toBe(detail);
+    expect(fetch).not.toHaveBeenCalled();
+  });
 });

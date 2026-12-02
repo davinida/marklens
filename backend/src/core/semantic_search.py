@@ -331,7 +331,8 @@ def _ensure_fresh() -> None:
             return
         load_all()
         if not state.ready:
-            raise RuntimeError(state.error or "뜻 유사도 캐시가 준비되지 않았어요.")
+            raise RuntimeError(state.error
+                               or "검색 준비가 아직 끝나지 않았어요. 잠시 뒤 다시 시도해 주세요.")
 
 
 def _scores(query_vector: np.ndarray) -> np.ndarray:

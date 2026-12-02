@@ -107,9 +107,13 @@ async def semantic_search_endpoint(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from None
     except RuntimeError as e:
         logger.warning("semantic-search 캐시 준비 안 됨: %s", e)
+        # 캐시가 아직 없을 뿐이면 엔진 준비 전과 같은 문장 하나(2026-12-02), 모델을 못 불러온 것
+        # 같은 다른 사유는 그 사유를 붙인 그대로
+        reason = str(e)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"뜻 유사도 검색을 쓸 수 없어요. {e}".strip(),
+            detail=(reason if reason == validation.ENGINE_NOT_READY_DETAIL
+                    else f"뜻 유사도 검색을 쓸 수 없어요. {reason}".strip()),
         ) from None
     except Exception:
         logger.exception("semantic-search 처리 중 서버 오류")

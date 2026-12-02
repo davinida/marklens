@@ -24,6 +24,20 @@ const BodySchema = z.object({
   top_k: z.number().int().min(1).max(5).optional(),
 });
 
+// 본문 검사가 실패하면 틀린 필드에 맞는 문장 하나(상태 422 그대로 — 2026-12-02 동결 정리; 그 전에는
+// 어느 필드가 틀려도 이름 문장). top_k 는 통합 검색 중계와 같은 꼴, 토큰은 Turnstile 확인과 같은 문장
+const NAME_DETAIL = "상표 이름을 1자에서 100자 사이로 입력해 주세요.";
+const TOP_K_DETAIL = "결과 개수는 1개에서 5개 사이여야 해요.";
+const TOKEN_DETAIL = "자동 요청 확인을 완료해 주세요.";
+
+function bodyErrorDetail(error: z.ZodError): string {
+  const fields = new Set(error.issues.map((issue) => String(issue.path[0] ?? "")));
+  if (fields.has("name")) return NAME_DETAIL;
+  if (fields.has("top_k")) return TOP_K_DETAIL;
+  if (fields.has("turnstileToken")) return TOKEN_DETAIL;
+  return NAME_DETAIL;
+}
+
 async function callBackend(
   input: { name: string; top_k?: number },
   request: Request,
@@ -51,8 +65,9 @@ export async function POST(request: Request): Promise<Response> {
   let input: z.infer<typeof BodySchema>;
   try {
     input = BodySchema.parse(await request.json());
-  } catch {
-    return jsonError(422, "상표 이름을 1자에서 100자 사이로 입력해 주세요.", requestId);
+  } catch (error) {
+    const detail = error instanceof z.ZodError ? bodyErrorDetail(error) : NAME_DETAIL;
+    return jsonError(422, detail, requestId);
   }
 
   try {
