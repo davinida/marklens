@@ -592,6 +592,28 @@ def cpp_near_same(query: str, candidate: str, limit: float = CPP_LIMIT) -> bool:
     return cpp_similarity(query, candidate) >= limit or cpp_contains(query, candidate)
 
 
+# C'''(통합 모델 설계 §7-26, 한계 정리 M-1): C'' + ③ — 질의 이름에서 조각이 아닌 낱말
+# (x3_pieces.is_piece_token 이 빼는 영어 기능어·숫자·영문 한 글자, 낱말은 X1 정규화의 회사
+# 형태·부가어를 빼기 전 낱말)을 뺀 꼴로 ② 품음을 다시 본다. 엔진 쪽(시험 항목 descriptive_cap —
+# src.descriptive_cap)과 같은 식을 스크립트 안에도 둔다(넣지 않으면 엔진 쪽을 되돌리므로).
+def cppp_piece_form(query: str) -> str:
+    from src.axes import x1_phonetic as x1
+    from src.axes import x3_pieces
+
+    tokens = x1._normalize_tokens(str(query or ""), frozenset())[0]  # noqa: SLF001
+    kept = [token for token in tokens if x3_pieces.is_piece_token(token)]
+    if not kept or len(kept) == len(tokens):
+        return ""
+    return " ".join(kept)
+
+
+def cppp_near_same(query: str, candidate: str, limit: float = CPP_LIMIT) -> bool:
+    if cpp_near_same(query, candidate, limit):
+        return True
+    stripped = cppp_piece_form(query)
+    return bool(stripped) and cpp_contains(stripped, candidate)
+
+
 def command_cpairs(args) -> int:
     root = Path(args.root).resolve()
     sys.path[:0] = [str(root / "ml"), str(root)]
@@ -665,6 +687,13 @@ def command_cpairs(args) -> int:
                   and GRADES.index(named) > GRADES.index(CAP_GRADE))
         grade = CAP_GRADE if capped else named
         out["C''"] = max(grade, image, key=rm.GRADES.index) if image else grade
+        # C'''(§7-26): C'' + 조각이 아닌 낱말을 뺀 질의로 품음(위 cppp_*)
+        near3 = (cppp_near_same(name_a, name_b) if query_plain and pair_plain else None)
+        out["거의_같음(C''')"] = near3
+        capped3 = (query_plain and pair_plain and near3 is False
+                   and GRADES.index(named) > GRADES.index(CAP_GRADE))
+        grade3 = CAP_GRADE if capped3 else named
+        out["C'''"] = max(grade3, image, key=rm.GRADES.index) if image else grade3
         return out
 
     case_ids = {query.key.split(":")[1] for query in context["A"]}
@@ -697,7 +726,7 @@ def command_cpairs(args) -> int:
     out = {"시각": _now(), "모델": model.get("version"), "학습_특징": str(features_dir),
            "인용상표": cited, "분쟁_쌍": disputes,
            "요약": {variant: summary(variant) for variant in
-                  ("K", *(f"C'{limit}" for limit in CAP_LIMITS), "C''")}}
+                  ("K", *(f"C'{limit}" for limit in CAP_LIMITS), "C''", "C'''")}}
     path = Path(args.out) / f"{args.label}_cpairs.json"
     _write(path, out)
     print(json.dumps({k: {kk: vv for kk, vv in v.items() if kk != "인용상표_내려간_쌍"}

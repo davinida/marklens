@@ -308,7 +308,7 @@ def test_api_passes_the_new_fields_through(client):
     body = response.json()
     assert body["famous"]["matches"][0]["brand"] == "스타벅스"
     assert body["overall"]["famous_floor"] is True and body["overall"]["grade"] == "위험"
-    assert body["meta"]["model_version"] == "risk_model_v1.4.15"
+    assert body["meta"]["model_version"] == "risk_model_v1.4.16"
 
 
 def test_search_log_has_no_query_text(client, caplog):

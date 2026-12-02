@@ -94,6 +94,7 @@ from . import config, engine, ocr, paths, phonetic_search, semantic_search, stor
 if str(paths.ML_ROOT) not in sys.path:
     sys.path.insert(0, str(paths.ML_ROOT))
 
+from src import descriptive_cap as dc  # noqa: E402
 from src import famous_runtime as fr  # noqa: E402
 from src import mark_type as mt  # noqa: E402
 from src import name_words as nw  # noqa: E402
@@ -167,6 +168,9 @@ CAVEAT_NAME_SUGGESTED = ("로고에서 '{text}'{eul} 읽었어요 — 상표 이
                          "비교해요")
 GOODS_CODE_PATTERN = re.compile(r"^[GS]\d{4,6}$")  # 유사군 코드 형식(G/S + 숫자 4~6자리)
 NAMELESS_FLOOR = "nameless_floor"  # 이름 있는 이미지 질의에서 로고만 판단의 등급이 쓰였다
+# 요부 없는 질의에서 이름 닮음만으로 오른 이름 있는 판단을 주의까지로 뒀다(시험 항목
+# descriptive_cap — src.descriptive_cap, 한계 정리 M-1)
+DESCRIPTIVE_CAP = dc.TRIGGER
 GOODS_FLOOR = "goods_floor"  # 업종이 겹치는 이름 없는 판단에서 이미지만 판단의 등급이 쓰였다
 # 업종이 겹치는 이름 있는 업종 판단(x4·x2_whole+x4)에서 업종 없는 짝 판단의 등급이 쓰였다(§7-13)
 GOODS_FLOOR_NAMED = "goods_floor_named"
@@ -969,6 +973,8 @@ class QueryContext:
     x3_on: bool
     model: dict
     distinct: object
+    # 질의 이름에 요부가 없다(설명적 낱말만) — 시험 항목 descriptive_cap 이 켜졌을 때만 참
+    descriptive_cap: bool = False
 
 
 def nameless_level(query_type: QueryType) -> str:
@@ -1002,6 +1008,9 @@ def make_context(name: str | None, goods: frozenset[str] | None, embedding: np.n
                     and not photo),
         nameless_level=nameless_level(query_type),
         x3_on=x3_on, model=state.model, distinct=state.distinct,
+        descriptive_cap=(name is not None and rules.enabled("descriptive_cap")
+                         and dc.query_plain(state.distinct,
+                                            state.distinct.split_goods_suffix(name), goods)),
     )
 
 
@@ -1087,15 +1096,24 @@ def _named_judgment(features: dict, model: dict,
 
 
 def _candidate_judgment(features: dict, named: bool, ctx: QueryContext,
-                        x2_img: float | None) -> tuple[Judgment, tuple[int, float]]:
+                        x2_img: float | None,
+                        near: bool | None = None) -> tuple[Judgment, tuple[int, float]]:
     """후보 하나의 판단과 정렬 위치 — 이름 있는·없는 판단에 업종 규칙을 적용하고, 이름을 뺀 판단
     (nameless_floor)·이미지만 판단(logo_floor)과 견준다. score_record 가 부르고, 업종 축을 뺀 같은
-    판단(_cross_goods)도 이 함수를 그대로 부른다."""
+    판단(_cross_goods)도 이 함수를 그대로 부른다. near = 이름이 거의 같은가(시험 항목
+    descriptive_cap — 요부 없는 질의에서만 계산, 아니면 None)."""
     model = ctx.model
     if not named:  # 이름 없는 판단 — 업종 하한(goods_floor)·상한(goods_cap)까지 적용
         judged, rank = _nameless_judgment(features, model, ctx.query_type.type)
     else:  # 이름 있는 판단 — 업종 집합이면 이름 있는 업종 하한·상한까지(§7-13)
         judged, rank = _named_judgment(features, model, ctx.query_type.type)
+        if ctx.descriptive_cap and dc.capped(
+                judged.result.grade, pair_plain=features.get("has_distinctive_part_a") is False,
+                near=near):
+            # 요부 없는 질의의 이름 닮음은 주의까지(이름이 거의 같은 후보는 그대로) — 로고만·
+            # 이미지만 판단과는 이 뒤에 견주므로 이미지로 오른 등급은 그대로 남는다
+            judged = Judgment(judged.result._replace(grade=dc.CAP_GRADE), judged.values,
+                              judged.triggers + (DESCRIPTIVE_CAP,), judged.rank)
         if ctx.nameless_floor:
             # 이름을 뺀 판단(업종 하한 적용 뒤)과 견준다. 정렬 위치는 모든 판단 중 높은 쪽 — 등급이
             # 같아 이름 있는 판단을 보여 줄 때도 로고만의 판단이 더 높은 위치면 그 자리에 둔다
@@ -1119,7 +1137,7 @@ def _candidate_judgment(features: dict, named: bool, ctx: QueryContext,
 
 
 def _cross_goods(features: dict, named: bool, ctx: QueryContext, x2_img: float | None,
-                 x4: float | None) -> dict | None:
+                 x4: float | None, near: bool | None = None) -> dict | None:
     """후보의 선택 필드 cross_goods(계약 v2 §2-8, 설계 §7-15) — 업종을 넣은 질의에서 이 후보와
     업종이 다른지(업종 겹침 x4 < 결합 하한), 다르면 업종 없이 본 등급, 그 등급이 검토 권장 이상인지
     ("업종은 다르지만 표장이 닮은 후보"). 후보의 유사군 정보가 없어 겹침을 모르면 다름이 아니라 모름
@@ -1136,7 +1154,7 @@ def _cross_goods(features: dict, named: bool, ctx: QueryContext, x2_img: float |
     if float(x4) >= floor:
         return {"differs": False, "grade_without_goods": None, "flagged": False}
     try:
-        judged, _ = _candidate_judgment({**features, "x4": None}, named, ctx, x2_img)
+        judged, _ = _candidate_judgment({**features, "x4": None}, named, ctx, x2_img, near)
     except Exception as exc:  # 검색어가 섞일 수 있는 예외 본문은 남기지 않는다
         logger.error("업종 없이 본 등급 계산 실패(%s) — 검색 결과는 그대로 낸다",
                      type(exc).__name__)
@@ -1190,7 +1208,12 @@ def score_record(record: Record, ctx: QueryContext,
             token for token, _ in distinct.salient_tokens(record.title, ctx.goods)
         ) if record.title else ()
         removed = ()
-    judged, rank = _candidate_judgment(features, axes is not None, ctx, x2_img)
+    # 요부 없는 질의에서 그 쌍에도 질의 쪽 요부가 없으면 이름이 거의 같은가(시험 항목
+    # descriptive_cap)
+    near = (dc.near_same(ctx.name, record.title)
+            if ctx.descriptive_cap and axes is not None
+            and features.get("has_distinctive_part_a") is False else None)
+    judged, rank = _candidate_judgment(features, axes is not None, ctx, x2_img, near)
     result, values, triggers = judged.result, judged.values, judged.triggers
     contributions, missing = _group_contributions(result.contributions)
     return CandidateResult(
@@ -1220,7 +1243,7 @@ def score_record(record: Record, ctx: QueryContext,
         jaccard=x4,
         pattern=result.pattern,
         rank=rank,
-        cross_goods=_cross_goods(features, axes is not None, ctx, x2_img, x4),
+        cross_goods=_cross_goods(features, axes is not None, ctx, x2_img, x4, near),
     )
 
 

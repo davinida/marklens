@@ -1,8 +1,8 @@
 """관념 점수 v1.4.8(설정 MARKLENS_X3_SCORER — 기본 labse, 되돌리기 minilm)의 엔진 연결 — FAKE_ML.
 
 - 설정: 방식에 따라 관념 하한 기본값(0.7552·0.55)과 계수 JSON 이 정해진다(유명 예외 낱말·엔진
-  규칙의 판 설정과 함께 — 기본 v1.4.14, MARKLENS_RULES=v1.4.13 은 v1.4.13, v1.4.12 는 v1.4.12,
-  v1.4.11 은 v1.4.11,
+  규칙의 판 설정과 함께 — 기본 v1.4.16, MARKLENS_RULES=v1.4.14 는 v1.4.15, v1.4.13 은 v1.4.13,
+  v1.4.12 는 v1.4.12, v1.4.11 은 v1.4.11,
   v1.4.10 은 v1.4.10, v1.4.9 는 v1.4.9,
   MARKLENS_FAMOUS_TOKENS=legacy 는 v1.4.8, minilm 이면 v1.4.7).
 - 관념 후보 풀·뜻 유사 목록의 점수 = 후보의 관념 값(compute_pair_axes(..., x3_scorer="labse")) —
@@ -55,13 +55,14 @@ def _settings(**env: str) -> list[str]:
 
 
 def test_settings_follow_the_scorer():
-    assert _settings() == ["labse", "0.7552", "risk_model_v1.4.15.json"]
+    assert _settings() == ["labse", "0.7552", "risk_model_v1.4.16.json"]
+    assert _settings(MARKLENS_RULES="v1.4.14") == ["labse", "0.7552", "risk_model_v1.4.15.json"]
     assert _settings(MARKLENS_RULES="v1.4.13") == ["labse", "0.7552", "risk_model_v1.4.13.json"]
     assert _settings(MARKLENS_RULES="v1.4.12") == ["labse", "0.7552", "risk_model_v1.4.12.json"]
     assert _settings(MARKLENS_RULES="v1.4.11") == ["labse", "0.7552", "risk_model_v1.4.11.json"]
     assert _settings(MARKLENS_RULES="v1.4.10") == ["labse", "0.7552", "risk_model_v1.4.10.json"]
     assert _settings(MARKLENS_RULES="v1.4.9") == ["labse", "0.7552", "risk_model_v1.4.9.json"]
-    assert _settings(MARKLENS_RULES=" V1.4.14 ") == ["labse", "0.7552", "risk_model_v1.4.15.json"]
+    assert _settings(MARKLENS_RULES=" V1.4.16 ") == ["labse", "0.7552", "risk_model_v1.4.16.json"]
     assert _settings(MARKLENS_FAMOUS_TOKENS="legacy") == ["labse", "0.7552",
                                                          "risk_model_v1.4.8.json"]
     assert _settings(MARKLENS_X3_SCORER="minilm", MARKLENS_FAMOUS_TOKENS="legacy") == [
@@ -69,7 +70,7 @@ def test_settings_follow_the_scorer():
     assert _settings(MARKLENS_X3_SCORER="minilm") == ["minilm", "0.55", "risk_model_v1.4.7.json"]
     assert _settings(MARKLENS_X3_SCORER="MiniLM", MARKLENS_X3_MIN_SCORE="0.6") == [
         "minilm", "0.6", "risk_model_v1.4.7.json"]
-    assert _settings(MARKLENS_X3_MIN_SCORE="") == ["labse", "0.7552", "risk_model_v1.4.15.json"]
+    assert _settings(MARKLENS_X3_MIN_SCORE="") == ["labse", "0.7552", "risk_model_v1.4.16.json"]
     # v1.4.14 JSON(관념 단독 0.8665)은 따로 준 경로로만 — v1.4.15 의 되돌리기(§7-25)
     assert _settings(MARKLENS_RISK_MODEL=str(REPO_ROOT / "shared/model/risk_model_v1.4.14.json")
                      )[2] == "risk_model_v1.4.14.json"
@@ -103,9 +104,14 @@ def test_labse_cache_is_rebuilt_when_the_rules_change(monkeypatch):
     for key, value in (("ready", True), ("load_token", engine.state.load_token),
                        ("scorer", "labse"), ("rules_items", frozenset(rules.ITEMS))):
         monkeypatch.setattr(semantic_search.state, key, value)
-    monkeypatch.setenv("MARKLENS_RULES", "v1.4.14")
+    monkeypatch.setenv("MARKLENS_RULES", "v1.4.16")
     assert semantic_search._fresh()
     # 판이 바뀌면 식별력 항목이 달라져 관념 캐시의 이름 조각이 달라질 수 있다 — 다시 만든다
+    monkeypatch.setenv("MARKLENS_RULES", "v1.4.14")
+    assert not semantic_search._fresh()
+    monkeypatch.setattr(semantic_search.state, "rules_items",
+                        frozenset(rules.MODE_ITEMS["v1.4.14"]))
+    assert semantic_search._fresh()
     monkeypatch.setenv("MARKLENS_RULES", "v1.4.13")
     assert not semantic_search._fresh()
     monkeypatch.setattr(semantic_search.state, "rules_items",
@@ -283,6 +289,7 @@ def test_settings_mismatch_blocks_only_undocumented_combinations(monkeypatch):
               (ms.rm.V147_MODEL_PATH, ms.rm.V148_MODEL_PATH, ms.rm.V149_MODEL_PATH,
                ms.rm.V1410_MODEL_PATH, ms.rm.V1411_MODEL_PATH, ms.rm.V1412_MODEL_PATH,
                ms.rm.V1413_MODEL_PATH, ms.rm.V1414_MODEL_PATH, ms.rm.V1415_MODEL_PATH,
+               ms.rm.V1416_MODEL_PATH,
                ms.rm.V146_MODEL_PATH)}
     monkeypatch.delenv(ms.rm.ENV_MODEL_PATH, raising=False)
 
@@ -292,7 +299,8 @@ def test_settings_mismatch_blocks_only_undocumented_combinations(monkeypatch):
         monkeypatch.setattr(config, "RULES", rules)
         return ms.settings_mismatch(models[path])
 
-    documented = [("labse", "registry", "v1.4.14", ms.rm.V1415_MODEL_PATH),
+    documented = [("labse", "registry", "v1.4.16", ms.rm.V1416_MODEL_PATH),
+                  ("labse", "registry", "v1.4.14", ms.rm.V1415_MODEL_PATH),
                   ("labse", "registry", "v1.4.13", ms.rm.V1413_MODEL_PATH),
                   ("labse", "registry", "v1.4.12", ms.rm.V1412_MODEL_PATH),
                   ("labse", "registry", "v1.4.11", ms.rm.V1411_MODEL_PATH),
@@ -303,7 +311,10 @@ def test_settings_mismatch_blocks_only_undocumented_combinations(monkeypatch):
                   ("minilm", "registry", "v1.4.9", ms.rm.V147_MODEL_PATH)]
     for combo in documented:
         assert mismatch(*combo) is None, combo
-    blocked = [("labse", "legacy", "v1.4.14", ms.rm.V148_MODEL_PATH),
+    blocked = [("labse", "legacy", "v1.4.16", ms.rm.V148_MODEL_PATH),
+               ("labse", "registry", "v1.4.16", ms.rm.V1415_MODEL_PATH),
+               ("labse", "registry", "v1.4.14", ms.rm.V1416_MODEL_PATH),
+               ("labse", "legacy", "v1.4.14", ms.rm.V148_MODEL_PATH),
                ("labse", "registry", "v1.4.14", ms.rm.V1413_MODEL_PATH),
                ("minilm", "registry", "v1.4.11", ms.rm.V147_MODEL_PATH),
                ("labse", "registry", "v1.4.13", ms.rm.V1412_MODEL_PATH),
