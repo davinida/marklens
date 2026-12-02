@@ -674,7 +674,7 @@
     ]
   },
   "meta": {
-    "model_version": "risk_model_v1.4.14",
+    "model_version": "risk_model_v1.4.15",
     "grade_precision": 0.7039,
     "thresholds": {
       "grade": {
@@ -698,7 +698,7 @@
         "x1": 0.98,
         "x2_text": 0.75,
         "x2_img": null,
-        "x3": 0.8665,
+        "x3": 0.831,
         "x4": null
       },
       "figure": 0.9

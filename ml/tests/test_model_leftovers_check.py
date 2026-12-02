@@ -23,6 +23,24 @@ def test_whole_name_similarity_is_for_the_whole_name():
     assert mlc.cprime_similarity("", "FOX") == 0.0
 
 
+def test_cpp_parts_only_for_names_with_two_scripts():
+    """C''(§7-25 — 넣지 않음)의 문자 종류별 부분."""
+    assert mlc.cpp_parts("쿨터치cooltouch") == ("쿨터치", "cooltouch")
+    assert mlc.cpp_parts("magic") == ()
+
+
+@pytest.mark.parametrize("query,candidate,near", [
+    ("Cool Touch", "쿨터치 COOL TOUCH", True),  # 영문 부분이 같음(①)
+    ("매직 MAGIC", "Magic#", True),  # 질의의 영문 부분(①)
+    ("BLACK CUBE", "킴스쿡 블랙큐브", True),  # 후보가 질의의 읽기를 품음(②)
+    ("Pet in garden", "펫가든", False),
+    ("B THE BLUE COFFEE", "SFG블루커피", False),
+    ("커피", "스타벅스커피", False),  # 짧은 질의는 품음으로 보지 않음
+])
+def test_cpp_near_same(query, candidate, near):
+    assert mlc.cpp_near_same(query, candidate) is near
+
+
 @pytest.mark.parametrize("grade,pair_plain,similarity,limit,expected", [
     ("위험", True, 0.5, 0.9, True),
     ("검토 권장", True, 0.85, 0.9, True),

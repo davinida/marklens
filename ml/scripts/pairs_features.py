@@ -268,8 +268,11 @@ def x3_similarity(name_a: str, name_b_: str, model: Distinctiveness | None = Non
     if not (x3.has_meaning(name_a) and x3.has_meaning(name_b_)):
         return 0.0
     model = model or load_distinctiveness(engine=True)
+    # (v1.4.13 x3_same_weak_cap) 서비스 compute_pair_axes 와 같게 상한을 넘긴다 — 2026-12-02
+    # 전에는 넘기지 않아 labse 학습 특징이 서비스와 22행 달랐다(통합 모델 설계 §7-25)
     value = x3_pieces.score(name_a, name_b_, frozenset(extra_generic),
-                            x3_pieces.pieces_for(name_b_, model))
+                            x3_pieces.pieces_for(name_b_, model),
+                            same_weak_cap=rules.enabled("x3_same_weak_cap"))
     return 0.0 if value is None else value
 
 
