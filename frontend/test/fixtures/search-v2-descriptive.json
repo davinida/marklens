@@ -250,7 +250,7 @@
     "candidates": []
   },
   "meta": {
-    "model_version": "risk_model_v1.4.15",
+    "model_version": "risk_model_v1.4.16",
     "grade_precision": 0.7039,
     "thresholds": {
       "grade": {

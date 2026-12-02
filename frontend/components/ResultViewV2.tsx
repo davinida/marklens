@@ -141,6 +141,8 @@ const RULE_TRIGGER_TEXT: Record<string, string> = {
   goods_floor: "업종이 겹쳐서 로고만 봤을 때의 등급 이상으로 봤어요",
   goods_floor_named: "업종이 겹쳐서 업종 없이 봤을 때의 등급 이상으로 봤어요",
   goods_cap: "업종이 달라서 등급을 더 높이지 않았어요",
+  // 엔진 규칙 v1.4.16(통합 모델 설계 §7-26) — 요부 없는 질의의 이름 닮음은 주의까지(이름이 거의 같으면 그대로)
+  descriptive_cap: "이름이 설명적인 낱말뿐이라 이름이 닮은 것만으로는 등급을 더 높이지 않았어요",
 };
 /** 문구가 없는 규칙 코드 — 코드를 그대로 보이지 않는다. */
 const RULE_TRIGGER_FALLBACK = "따로 정한 규칙이 적용됐어요";

@@ -1,8 +1,10 @@
 """엔진 규칙의 판 — 고친 작은 규칙들을 판마다 켜고 끈다(통합 모델 설계 §7-18·§7-20·§7-21·§7-23·
-§7-24).
+§7-24·§7-26).
 
 판(MARKLENS_RULES)
-    v1.4.14  기본 — v1.4.13 의 항목 + 닮은 글자·음절마다 띄운 이름·X1 가운데 포함·X1 어순이 바뀐
+    v1.4.16  기본 — v1.4.14 의 항목 + 설명적 이름의 이름 닮음 상한 C'''(descriptive_cap, §7-26).
+             판 이름은 계수 JSON 과 맞춤(v1.4.15 는 계수 JSON 만의 판 — 규칙은 v1.4.14).
+    v1.4.14  v1.4.13 의 항목 + 닮은 글자·음절마다 띄운 이름·X1 가운데 포함·X1 어순이 바뀐
              결합·회사 형태를 뗀 이름을 후보 풀과 유명 상표 확인에도(§7-24).
     v1.4.13  v1.4.12 의 항목 + 붙여 쓴 회사 형태·종합 판매업은 그 업종의 판매업이 있으면
              넓히지 않음·같은 약한 낱말의 관념 상한·기능어 les(§7-23).
@@ -69,6 +71,14 @@
 나뉘지 않아 목표 미달)·철자 v3(문자 종류가 다른 토큰은 짝 계산에서 빼기 — 3차 진행 조건 CI 하한
 −0.125)는 넣지 않았다(§7-24).
 
+    아래 하나는 v1.4.16(2026-12-02, 통합 모델 설계 §7-26 — 한계 정리 M-1):
+    descriptive_cap      설명적 이름의 이름 닮음 상한 C''' — 요부 없는 질의의 이름 있는 판단을
+                         주의까지로, 이름 전체·문자 종류별 부분이 거의 같거나 후보가 질의(또는
+                         조각이 아닌 낱말을 뺀 질의)를 품으면 그대로(src.descriptive_cap — §7-25 의
+                         C'' 는 넣지 않음)
+
+시험 항목(TRIAL_ITEMS — 어느 판에도 들지 않고 MARKLENS_RULES_ITEMS 로만 켠다): 지금은 없다.
+
 MARKLENS_RULES_ITEMS(측정 전용) — 쉼표로 적은 항목만 켠다(가장 새 판일 때). 항목마다 따로 잴 때
 쓴다(model_leftovers_check). 서비스에서는 쓰지 않는다.
 """
@@ -79,7 +89,7 @@ import os
 
 ENV = "MARKLENS_RULES"
 ITEMS_ENV = "MARKLENS_RULES_ITEMS"
-CURRENT = "v1.4.14"
+CURRENT = "v1.4.16"
 PREVIOUS = "v1.4.9"  # 예전 되돌리기가 뜻하는 판(항목 모두 끔)
 ITEMS_V1410 = ("short_spelling", "x3_english_names", "famous_no_split")
 ITEMS_V1411 = ("famous_common_terms", "company_forms", "generic_name_codes",
@@ -89,9 +99,14 @@ ITEMS_V1413 = ("company_form_split", "general_retail_specific", "x3_same_weak_ca
                "famous_function_word")
 ITEMS_V1414 = ("latin_confusables", "syllable_join", "x1_inner_contain", "x1_swapped_order",
                "company_form_pools")
-ITEMS = ITEMS_V1410 + ITEMS_V1411 + ITEMS_V1412 + ITEMS_V1413 + ITEMS_V1414
+ITEMS_V1416 = ("descriptive_cap",)
+ITEMS = ITEMS_V1410 + ITEMS_V1411 + ITEMS_V1412 + ITEMS_V1413 + ITEMS_V1414 + ITEMS_V1416
+TRIAL_ITEMS: tuple[str, ...] = ()  # 측정 전용 — 어느 판에도 들지 않음(지금은 없음)
+KNOWN_ITEMS = ITEMS + TRIAL_ITEMS
 # 판 → 그 판에서 켜지는 항목
-MODE_ITEMS: dict[str, tuple[str, ...]] = {"v1.4.14": ITEMS,
+MODE_ITEMS: dict[str, tuple[str, ...]] = {"v1.4.16": ITEMS,
+                                          "v1.4.14": ITEMS_V1410 + ITEMS_V1411 + ITEMS_V1412
+                                          + ITEMS_V1413 + ITEMS_V1414,
                                           "v1.4.13": ITEMS_V1410 + ITEMS_V1411 + ITEMS_V1412
                                           + ITEMS_V1413,
                                           "v1.4.12": ITEMS_V1410 + ITEMS_V1411 + ITEMS_V1412,
@@ -101,7 +116,7 @@ MODES = tuple(MODE_ITEMS)
 OLDER_ROLLBACKS = (("MARKLENS_FAMOUS_TOKENS", "legacy"), ("MARKLENS_X3_SCORER", "minilm"))
 
 __all__ = ["CURRENT", "ENV", "ITEMS", "ITEMS_ENV", "ITEMS_V1410", "ITEMS_V1411", "ITEMS_V1412",
-           "ITEMS_V1413", "ITEMS_V1414", "MODES",
+           "ITEMS_V1413", "ITEMS_V1414", "ITEMS_V1416", "KNOWN_ITEMS", "MODES", "TRIAL_ITEMS",
            "MODE_ITEMS", "PREVIOUS", "active_items", "enabled", "rules_mode"]
 
 
@@ -129,13 +144,13 @@ def active_items(mode: str | None = None) -> frozenset[str]:
     if raw is None:
         return items
     chosen = {item.strip() for item in raw.split(",") if item.strip()}
-    unknown = chosen - set(ITEMS)
+    unknown = chosen - set(KNOWN_ITEMS)
     if unknown:
         raise ValueError(f"{ITEMS_ENV} 에 모르는 항목: {sorted(unknown)}")
     return frozenset(chosen)
 
 
 def enabled(item: str, mode: str | None = None) -> bool:
-    if item not in ITEMS:
+    if item not in KNOWN_ITEMS:
         raise ValueError(f"모르는 규칙 항목: {item!r}")
     return item in active_items(mode)

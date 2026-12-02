@@ -40,12 +40,15 @@ def clean_env(monkeypatch):
 # --------------------------------------------------------------------------- 판
 
 
-def test_default_is_v1414_with_every_item():
-    assert rules.rules_mode() == rules.CURRENT == "v1.4.14"
+def test_default_is_v1416_with_every_item():
+    assert rules.rules_mode() == rules.CURRENT == "v1.4.16"
     assert rules.active_items() == frozenset(rules.ITEMS)
     assert all(rules.enabled(item) for item in rules.ITEMS)
     assert rules.ITEMS == (rules.ITEMS_V1410 + rules.ITEMS_V1411 + rules.ITEMS_V1412
-                           + rules.ITEMS_V1413 + rules.ITEMS_V1414)
+                           + rules.ITEMS_V1413 + rules.ITEMS_V1414 + rules.ITEMS_V1416)
+    assert rules.ITEMS_V1416 == ("descriptive_cap",)  # §7-26
+    assert rules.TRIAL_ITEMS == ()
+    assert rules.MODE_ITEMS["v1.4.14"] == rules.ITEMS[:-1]
     assert rules.ITEMS_V1413 == ("company_form_split", "general_retail_specific",
                                  "x3_same_weak_cap", "famous_function_word")
     assert rules.ITEMS_V1414 == ("latin_confusables", "syllable_join", "x1_inner_contain",
@@ -56,6 +59,14 @@ def test_default_is_v1414_with_every_item():
     assert not set(rules.ITEMS_V1412) & (set(rules.ITEMS_V1410) | set(rules.ITEMS_V1411))
     assert not set(rules.ITEMS_V1413) & set(rules.ITEMS_V1410 + rules.ITEMS_V1411
                                             + rules.ITEMS_V1412)
+
+
+def test_v1414_rollback_turns_off_only_the_descriptive_cap(monkeypatch):
+    """v1.4.14 판(되돌리기 MARKLENS_RULES=v1.4.14 — 계수 JSON v1.4.15)은 v1.4.16 의 descriptive_cap
+    만 끈다(§7-26)."""
+    monkeypatch.setenv(rules.ENV, "v1.4.14")
+    assert rules.active_items() == frozenset(rules.ITEMS) - {"descriptive_cap"}
+    assert not rules.enabled("descriptive_cap") and rules.enabled("company_form_pools")
 
 
 def test_v1413_turns_on_its_own_items(monkeypatch):
@@ -102,7 +113,7 @@ def test_rollback_turns_every_item_off(monkeypatch):
     assert rules.rules_mode() == rules.PREVIOUS
     assert rules.active_items() == frozenset()
     assert not any(rules.enabled(item) for item in rules.ITEMS)
-    assert rules.rules_mode("v1.4.14") == rules.CURRENT  # 인자가 먼저
+    assert rules.rules_mode("v1.4.16") == rules.CURRENT  # 인자가 먼저
 
 
 @pytest.mark.parametrize("name,value", [("MARKLENS_FAMOUS_TOKENS", "legacy"),
@@ -111,7 +122,7 @@ def test_older_rollbacks_imply_v149(monkeypatch, name, value):
     """예전 되돌리기는 예전 판과 바이트까지 같은 응답이어야 해서 규칙도 v1.4.9 로 본다."""
     monkeypatch.setenv(name, value)
     assert rules.rules_mode() == rules.PREVIOUS and rules.active_items() == frozenset()
-    monkeypatch.setenv(rules.ENV, "v1.4.14")  # 따로 주면 그것
+    monkeypatch.setenv(rules.ENV, "v1.4.16")  # 따로 주면 그것
     assert rules.rules_mode() == rules.CURRENT
 
 
@@ -119,7 +130,7 @@ def test_unknown_values_are_refused(monkeypatch):
     monkeypatch.setenv(rules.ENV, "v1.5")
     with pytest.raises(ValueError, match=rules.ENV):
         rules.rules_mode()
-    monkeypatch.setenv(rules.ENV, "v1.4.14")
+    monkeypatch.setenv(rules.ENV, "v1.4.16")
     monkeypatch.setenv(rules.ITEMS_ENV, "short_spelling, nope")
     with pytest.raises(ValueError, match="nope"):
         rules.active_items()

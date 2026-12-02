@@ -70,9 +70,10 @@ X3_MIN_SCORE_DEFAULTS: dict[str, float] = {"labse": 0.7552, "minilm": 0.55}
 # 식별력 판정의 유명 예외 낱말(MARKLENS_FAMOUS_TOKENS) — registry(기본, 등록부 기준 목록 + 겹침
 # 규칙)·legacy(옛 목록, 규칙 없음 — ml/src/axes/distinctiveness.FAMOUS_TOKENS_MODES 와 같은 값)
 FAMOUS_TOKENS_CHOICES: tuple[str, ...] = ("registry", "legacy")
-# 엔진 규칙의 판(MARKLENS_RULES) — v1.4.14(기본)·v1.4.13·v1.4.12·v1.4.11·v1.4.10·v1.4.9(되돌리기,
-# ml/src/rules.py MODES 와 같은 값)
-RULES_CHOICES: tuple[str, ...] = ("v1.4.14", "v1.4.13", "v1.4.12", "v1.4.11", "v1.4.10", "v1.4.9")
+# 엔진 규칙의 판(MARKLENS_RULES) — v1.4.16(기본)·v1.4.14·v1.4.13·v1.4.12·v1.4.11·v1.4.10·
+# v1.4.9(되돌리기, ml/src/rules.py MODES 와 같은 값)
+RULES_CHOICES: tuple[str, ...] = ("v1.4.16", "v1.4.14", "v1.4.13", "v1.4.12", "v1.4.11", "v1.4.10",
+                                  "v1.4.9")
 
 
 # ====================================================================
@@ -227,7 +228,8 @@ class Settings(BaseSettings):
     # 않으면) — legacy 는 v1.4.8, MARKLENS_X3_SCORER=minilm 까지 함께면 v1.4.7(minilm 만 켜면
     # v1.4.7 + 기동 로그 경고).
     famous_tokens: str = Field(default="registry", validation_alias="MARKLENS_FAMOUS_TOKENS")
-    # 엔진 규칙의 판(ml/src/rules.py): v1.4.14(기본, 2026-12-02) = v1.4.13 의 항목 + 닮은
+    # 엔진 규칙의 판(ml/src/rules.py): v1.4.16(기본, 2026-12-02) = v1.4.14 의 항목 + 설명적
+    # 이름의 이름 닮음 상한 C'''(descriptive_cap) · v1.4.14 = v1.4.13 의 항목 + 닮은
     # 글자·음절마다 띄운 이름·X1 가운데 포함·X1 어순이 바뀐 결합·회사 형태를 뗀 이름을 후보 풀과
     # 유명 상표 확인에도 · v1.4.13 = v1.4.12 의 항목 + 붙여 쓴 회사 형태·업종의 판매업이 있으면
     # 종합 판매업으로 넓히지 않음·같은 약한 낱말의 관념 상한·기능어 les · v1.4.12 = v1.4.11 의
@@ -236,7 +238,7 @@ class Settings(BaseSettings):
     # 정리 다섯(보통 낱말 유명 낱말·회사 형태·1호와 35류 3호를 유사군으로·유명 표기 조각) ·
     # v1.4.10 = 짧은 낱말의 철자 헛경고·영문명 관념 캐시·유명 표기 접미어 분리 · v1.4.9 = 모두 끔
     # (계수 JSON 도 그 판). 비우면 예전 되돌리기(MARKLENS_FAMOUS_TOKENS=legacy·
-    # MARKLENS_X3_SCORER=minilm)가 켜져 있을 때 v1.4.9, 아니면 v1.4.14.
+    # MARKLENS_X3_SCORER=minilm)가 켜져 있을 때 v1.4.9, 아니면 v1.4.16.
     rules: str = Field(default="", validation_alias="MARKLENS_RULES")
 
     # 3입력 통합 검색(API 계약 v2 §2-4, 엔진 E-4)의 표장 유형 판정 OCR(easyocr, 지연 로드). 0 이면
@@ -334,8 +336,8 @@ class Settings(BaseSettings):
     @field_validator("rules", mode="before")
     @classmethod
     def _check_rules(cls, v: object) -> str:
-        """v1.4.14·v1.4.13·v1.4.12·v1.4.11·v1.4.10·v1.4.9(대소문자·앞뒤 공백 무시). 비우면 "" — 아래
-        RULES 가 정한다."""
+        """v1.4.16·v1.4.14·v1.4.13·v1.4.12·v1.4.11·v1.4.10·v1.4.9(대소문자·앞뒤 공백 무시). 비우면
+        "" — 아래 RULES 가 정한다."""
         text = str(v).strip().lower()
         if text and text not in RULES_CHOICES:
             raise ValueError(f"{'·'.join(RULES_CHOICES)} 중 하나여야 합니다 (받은 값: {v!r}).")
@@ -467,11 +469,11 @@ X3_MIN_SCORE: float = (settings.x3_min_score if settings.x3_min_score is not Non
 
 # 식별력 판정의 유명 예외 낱말 (env: MARKLENS_FAMOUS_TOKENS)
 FAMOUS_TOKENS: str = settings.famous_tokens
-# 엔진 규칙의 판 (env: MARKLENS_RULES — 비우면 예전 되돌리기가 켜져 있을 때 v1.4.9, 아니면 v1.4.14;
+# 엔진 규칙의 판 (env: MARKLENS_RULES — 비우면 예전 되돌리기가 켜져 있을 때 v1.4.9, 아니면 v1.4.16;
 # ml/src/rules.py rules_mode 와 같은 규칙)
 RULES_EXPLICIT: bool = bool(settings.rules)
 RULES: str = settings.rules or (
-    "v1.4.9" if (FAMOUS_TOKENS == "legacy" or X3_SCORER == "minilm") else "v1.4.14")
+    "v1.4.9" if (FAMOUS_TOKENS == "legacy" or X3_SCORER == "minilm") else "v1.4.16")
 
 # 3입력 통합 검색 유형 판정 OCR (env: MARKLENS_OCR_ENABLED / MARKLENS_OCR_TIMEOUT /
 # EASYOCR_MODULE_PATH)

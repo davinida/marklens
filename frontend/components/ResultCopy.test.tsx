@@ -32,6 +32,12 @@ const RULES: Array<[string, "하한" | "상한", SearchV2Grade | null, string]> 
   ["goods_floor", "하한", null, "업종이 겹쳐서 로고만 봤을 때의 등급 이상으로 봤어요"],
   ["goods_floor_named", "하한", null, "업종이 겹쳐서 업종 없이 봤을 때의 등급 이상으로 봤어요"],
   ["goods_cap", "상한", null, "업종이 달라서 등급을 더 높이지 않았어요"],
+  [
+    "descriptive_cap",
+    "상한",
+    null,
+    "이름이 설명적인 낱말뿐이라 이름이 닮은 것만으로는 등급을 더 높이지 않았어요",
+  ],
 ];
 const FALLBACK = "따로 정한 규칙이 적용됐어요";
 const BANNED = ["올렸", "내렸", "여러 축", "일부 축"];

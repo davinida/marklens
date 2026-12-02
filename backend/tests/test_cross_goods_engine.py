@@ -261,10 +261,10 @@ def test_failure_does_not_fail_the_search(client, monkeypatch, caplog):
     expected = engine.multi_search(name=secret, goods_codes=CAFE).to_dict()
     original = ms._candidate_judgment
 
-    def boom(features, named, ctx, x2_img):
+    def boom(features, named, ctx, x2_img, near=None):  # near — 설명적 이름 상한(v1.4.16)
         if features.get("x4") is None:  # 업종 축을 뺀 두 번째 호출만
             raise RuntimeError(f"질의 {secret} 처리 실패")
-        return original(features, named, ctx, x2_img)
+        return original(features, named, ctx, x2_img, near)
 
     monkeypatch.setattr(ms, "_candidate_judgment", boom)
     with caplog.at_level(logging.INFO):
