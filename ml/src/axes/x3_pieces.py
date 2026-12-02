@@ -36,7 +36,8 @@ import numpy as np
 from . import x3_semantic as x3
 from .x1_phonetic import normalize_name
 
-__all__ = ["FUNCTION_WORDS", "MODEL", "NamePieces", "full_text", "is_piece_token", "name_pieces",
+__all__ = ["FUNCTION_WORDS", "MODEL", "NamePieces", "cap_texts", "full_text", "is_piece_token",
+           "name_pieces",
            "pair_texts", "pieces", "pieces_for", "reduced_text", "score", "score_many",
            "similarity", "text_of", "weak_of"]
 
@@ -181,6 +182,21 @@ def pair_texts(name_a: str, name_b: str, generic: frozenset[str]) -> tuple[str, 
     return _text(full_a), _text(full_b)
 
 
+def cap_texts(name_a: str, name_b: str, generic: frozenset[str]) -> tuple[str, str] | None:
+    """(v1.4.13 x3_same_weak_cap — 한계 정리 M-11) 쌍의 약한 낱말 가운데 두 이름에 같은
+    글자로 있는 낱말을 뺀 나머지 글자 둘 — 그런 낱말이 없거나 한쪽이 그 낱말뿐이면 None. 점수는 이
+    두 글자의 점수를 넘지 않는다(Ember Coffee ↔ PAIK'S COFFEE — coffee 하나로 높던 점수).
+    번역어·동의어처럼 같은 글자가 아닌 쌍(안녕 달걀 ↔ HELLO EGG)은 건드리지 않는다."""
+    full_a, full_b = _tokens(name_a), _tokens(name_b)
+    shared = frozenset(set(full_a) & set(full_b) & set(generic))
+    if not shared:
+        return None
+    left_a, left_b = _tokens(name_a, shared), _tokens(name_b, shared)
+    if left_a == full_a or left_b == full_b:  # 다 빠지면 normalize_name 이 낱말을 그대로 남긴다
+        return None
+    return _text(left_a), _text(left_b)
+
+
 def similarity(text_a: str, text_b: str, *, vector: Vector, baseline: float) -> float:
     """두 글자의 점수 — 같으면 1, 아니면 코사인을 기준선으로 다시 맞춘 값(순서와 무관)."""
     if text_a == text_b:
@@ -200,31 +216,46 @@ def _best(texts: tuple[str, str], query_text: str, pieces_b: NamePieces, vector:
 
 
 def score(name_a: str, name_b: str, generic: frozenset[str], pieces_b: NamePieces, *,
-          vector: Vector | None = None, baseline: float | None = None) -> float | None:
-    """질의 A · DB 이름 B 의 관념 점수(위 1–4). 판정이 꺼지면 None."""
+          vector: Vector | None = None, baseline: float | None = None,
+          same_weak_cap: bool = False) -> float | None:
+    """질의 A · DB 이름 B 의 관념 점수(위 1–4). 판정이 꺼지면 None. same_weak_cap 이면 cap_texts 의
+    상한(v1.4.13)."""
     texts = pair_texts(name_a, name_b, generic)
     if texts is None:
         return None
     query_text = full_text(name_a)
+    capped = cap_texts(name_a, name_b, generic) if same_weak_cap else None
     if vector is None:
-        found = x3.vectors([*texts, query_text, *pieces_b.texts], MODEL)
+        found = x3.vectors([*texts, query_text, *pieces_b.texts, *(capped or ())], MODEL)
         vector = found.__getitem__
     baseline = x3.baseline_for(MODEL) if baseline is None else baseline
-    return _best(texts, query_text, pieces_b, vector, baseline)
+    best = _best(texts, query_text, pieces_b, vector, baseline)
+    if capped is not None:
+        best = min(best, similarity(*capped, vector=vector, baseline=baseline))
+    return best
 
 
-def score_many(name_a: str, items: list[tuple[str, frozenset[str], NamePieces]]
-               ) -> list[float | None]:
+def score_many(name_a: str, items: list[tuple[str, frozenset[str], NamePieces]], *,
+               same_weak_cap: bool = False) -> list[float | None]:
     """질의 A 하나와 DB 이름 여럿 — items = [(이름 B, 쌍의 약한 낱말, B 의 조각)]. 처음 보는 글자를
     한 배치로 임베딩할 뿐 값은 score 와 같다."""
     query_text = full_text(name_a)
     texts = [pair_texts(name_a, name_b, generic) for name_b, generic, _ in items]
+    caps = [cap_texts(name_a, name_b, generic) if same_weak_cap and pair is not None else None
+            for pair, (name_b, generic, _) in zip(texts, items)]
     needed = [query_text]
-    for pair, (_, _, pieces_b) in zip(texts, items):
+    for pair, capped, (_, _, pieces_b) in zip(texts, caps, items):
         if pair is not None:
-            needed += [*pair, *pieces_b.texts]
+            needed += [*pair, *pieces_b.texts, *(capped or ())]
     found = x3.vectors(needed, MODEL)
     baseline = x3.baseline_for(MODEL)
-    return [None if pair is None else _best(pair, query_text, pieces_b, found.__getitem__,
-                                            baseline)
-            for pair, (_, _, pieces_b) in zip(texts, items)]
+    out: list[float | None] = []
+    for pair, capped, (_, _, pieces_b) in zip(texts, caps, items):
+        if pair is None:
+            out.append(None)
+            continue
+        best = _best(pair, query_text, pieces_b, found.__getitem__, baseline)
+        if capped is not None:
+            best = min(best, similarity(*capped, vector=found.__getitem__, baseline=baseline))
+        out.append(best)
+    return out

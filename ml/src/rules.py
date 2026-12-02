@@ -1,7 +1,9 @@
 """엔진 규칙의 판 — 고친 작은 규칙들을 판마다 켜고 끈다(통합 모델 설계 §7-18·§7-20·§7-21).
 
 판(MARKLENS_RULES)
-    v1.4.12  기본 — v1.4.11 의 항목 + (3)(4)가 잘못 좁힌 두 갈래의 보정(§7-21).
+    v1.4.13  기본 — v1.4.12 의 항목 + 붙여 쓴 회사 형태·종합 판매업은 그 업종의 판매업이 있으면
+             넓히지 않음·같은 약한 낱말의 관념 상한·기능어 les(§7-23).
+    v1.4.12  v1.4.11 의 항목 + (3)(4)가 잘못 좁힌 두 갈래의 보정(§7-21).
     v1.4.11  v1.4.10 의 항목 + 식별력 판정의 정리 다섯(§7-20).
     v1.4.10  v1.4.10 의 항목만(short_spelling·x3_english_names·famous_no_split, §7-18).
     v1.4.9   되돌리기 — 항목을 모두 끈다(v1.4.9 의 엔진 그대로). 예전 되돌리기
@@ -32,9 +34,23 @@
     general_retail_descriptive 명칭에 파는 상품이 적히지 않은 종합 판매업 유사군(S2090 편의점업·
                                슈퍼마켓업 …)은 (4)로 좁히지 않음(편의점 + 마카롱)
 
+    아래 넷은 v1.4.13(2026-12-02, 통합 모델 설계 §7-23 — 항목마다 따로 잰 것):
+    company_form_split   붙여 쓴 한글 회사 형태(마크렌즈주식회사·블루협동조합)를 낱말로 뗀다 —
+                         distinctiveness.split_goods_suffix(축·낱말 판정·뺀 낱말이 같은 이름, 엔진
+                         모델에만)
+    general_retail_specific 질의의 유사군에 종합 판매업(S2090)과 함께 그 업종의 판매업 유사군이
+                         따로 있으면 35류 3호를 넓히지 않는다(옷가게 세트 + 커피는 3호 아님 —
+                         엔진 모델에만; 쌍 판정에서도 이 조건은 질의의 유사군만으로 —
+                         distinctiveness.query_goods)
+    x3_same_weak_cap     관념: 쌍에서 뺀 약한 낱말이 두 이름에 같은 글자로 있으면 점수가 그 낱말을
+                         뺀 나머지끼리의 점수를 넘지 않는다(Ember Coffee) — x3_pieces
+    famous_function_word 유명 예외 낱말 가운데 기능어 les(TOUS LES JOURS)를 영문 기능어로(엔진
+                         모델에만)
+
 시험했지만 넣지 않은 것: 관념의 '흔한 말 + 다른 말' 두 낱말 상한(x3_weak_pair — 3차 기준용
 번역어·동의어에서 단독 규칙이 켜지는 수가 37 → 31 로 미리 정한 한도 3쌍보다 많이 줄어, 통합 모델
-설계 §7-18 2절).
+설계 §7-18 2절). v1.4.13 후보 가운데 famous_weak_with_others(약한 표기가 다른 말과 함께면 유명
+예외를 안 씀 — 텍사스 BBQ 가 요부 없는 이름이 되어 여전히 위험)는 넣지 않았다(§7-23).
 
 MARKLENS_RULES_ITEMS(측정 전용) — 쉼표로 적은 항목만 켠다(가장 새 판일 때). 항목마다 따로 잴 때
 쓴다(model_leftovers_check). 서비스에서는 쓰지 않는다.
@@ -46,22 +62,25 @@ import os
 
 ENV = "MARKLENS_RULES"
 ITEMS_ENV = "MARKLENS_RULES_ITEMS"
-CURRENT = "v1.4.12"
+CURRENT = "v1.4.13"
 PREVIOUS = "v1.4.9"  # 예전 되돌리기가 뜻하는 판(항목 모두 끔)
 ITEMS_V1410 = ("short_spelling", "x3_english_names", "famous_no_split")
 ITEMS_V1411 = ("famous_common_terms", "company_forms", "generic_name_codes",
                "retail_descriptive_codes", "famous_piece_generic")
 ITEMS_V1412 = ("food_service_generic", "general_retail_descriptive")
-ITEMS = ITEMS_V1410 + ITEMS_V1411 + ITEMS_V1412
+ITEMS_V1413 = ("company_form_split", "general_retail_specific", "x3_same_weak_cap",
+               "famous_function_word")
+ITEMS = ITEMS_V1410 + ITEMS_V1411 + ITEMS_V1412 + ITEMS_V1413
 # 판 → 그 판에서 켜지는 항목
-MODE_ITEMS: dict[str, tuple[str, ...]] = {"v1.4.12": ITEMS,
+MODE_ITEMS: dict[str, tuple[str, ...]] = {"v1.4.13": ITEMS,
+                                          "v1.4.12": ITEMS_V1410 + ITEMS_V1411 + ITEMS_V1412,
                                           "v1.4.11": ITEMS_V1410 + ITEMS_V1411,
                                           "v1.4.10": ITEMS_V1410, "v1.4.9": ()}
 MODES = tuple(MODE_ITEMS)
 OLDER_ROLLBACKS = (("MARKLENS_FAMOUS_TOKENS", "legacy"), ("MARKLENS_X3_SCORER", "minilm"))
 
 __all__ = ["CURRENT", "ENV", "ITEMS", "ITEMS_ENV", "ITEMS_V1410", "ITEMS_V1411", "ITEMS_V1412",
-           "MODES",
+           "ITEMS_V1413", "MODES",
            "MODE_ITEMS", "PREVIOUS", "active_items", "enabled", "rules_mode"]
 
 

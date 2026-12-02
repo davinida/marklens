@@ -62,6 +62,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import copy
 import functools
 import itertools
@@ -89,7 +91,7 @@ __all__ = [
     "goods_index", "read_descriptive_terms", "validate_descriptive_terms", "unapproved_terms",
     "update_descriptive_approvals", "read_weak_overrides", "update_weak_overrides",
     "DESCRIPTIVE_TERMS", "DESCRIPTIVE_KINDS", "THETA", "THETA_A", "THETA_N",
-    "WEAK_RUN_VERSIONS", "DEFAULT_WEAK_RUN_VERSION",
+    "WEAK_RUN_VERSIONS", "DEFAULT_WEAK_RUN_VERSION", "query_goods",
 ]
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -129,7 +131,8 @@ DEFAULT_DESCRIPTIVE_PATH = DEFAULT_DIR / "descriptive_terms.json"
 ENGINE_ITEMS: tuple[str, ...] = ("famous_no_split", "famous_common_terms", "company_forms",
                                  "generic_name_codes", "retail_descriptive_codes",
                                  "famous_piece_generic", "food_service_generic",
-                                 "general_retail_descriptive")
+                                 "general_retail_descriptive", "company_form_split",
+                                 "general_retail_specific", "famous_function_word")
 # (A1, v1.4.12) 음식 제공 서비스 유사군 — 변환표 43류의 음식점업 계열(S120602 — 간이음식점업·
 # 식당업 … 151건)과 주점업 계열(S120603 — 바서비스업·주점업 … 21건). 질의 유사군에 이것이 있으면
 # 먹고 마시는 상품(아래 류)의 1호 명칭을 그 질의의 1호로 본다(피자집 + 오징어튀김·카페 + 파스타).
@@ -149,6 +152,21 @@ COMPANY_FORMS: frozenset[str] = frozenset({
     "co", "corp", "inc", "ltd", "llc", "company", "corporation", "limited",
 })
 COMPANY_FORM_REASON = "회사 형태"
+# (v1.4.13 company_form_split — 한계 정리 M-3) 붙여 쓴 한글 회사 형태(마크렌즈주식회사·
+# 블루협동조합·주식회사마크렌즈)를 낱말로 뗀다. "(주)·㈜" 는 X1 이 이미 지우고 화면의 뺀 낱말
+# (name_words.dropped_words)이 "(주)" 로 보인다. 영문을 붙여 쓴 꼴(MarklensInc)은 낱말 경계를 알 수
+# 없어 다루지 않는다(Disco 의 co).
+COMPANY_FORMS_HANGUL: tuple[str, ...] = tuple(sorted(
+    (word for word in COMPANY_FORMS if not word.isascii()), key=lambda word: (-len(word), word)))
+_COMPANY_RUN = re.compile(r"[가-힣]{5,}")  # 회사 형태(4음절) + 1음절 이상
+# (v1.4.13 famous_function_word — 한계 정리 F-9) 유명 예외 낱말 가운데 기능어 — 영문 기능어로
+FAMOUS_FUNCTION_WORDS: frozenset[str] = frozenset({"les"})  # TOUS LES JOURS(뚜레쥬르)의 관사
+FUNCTION_WORD_REASON = "영문 기능어"
+# (v1.4.13 general_retail_specific) 쌍 판정 중인 질의의 유사군 — compute_pair_axes·관념 후보 풀·
+# 낱말별 식별력(엔진)이 질의 ∪ 후보 업종으로 판정하는 동안 query_goods 로 정한다. 정하지 않으면
+# None(넘겨받은 유사군이 곧 질의의 것).
+_QUERY_GOODS: contextvars.ContextVar[frozenset[str] | None] = contextvars.ContextVar(
+    "marklens_distinct_query_goods", default=None)
 ENV_DESCRIPTIVE_PATH = "MARKLENS_DESCRIPTIVE_TERMS"
 # 사람 검토(review_ui 약한 토큰 탭)가 "약하지 않다"고 뺀 토큰 — 적재 때 읽어 점수 1.0 으로 둔다
 DEFAULT_OVERRIDES_PATH = DEFAULT_DIR / "weak_token_overrides.json"
@@ -821,8 +839,26 @@ class Distinctiveness:
         if not wanted:
             return True  # 35류에만 정해진 낱말(마트·shop·mall …)은 판매업 자체를 설명 — 좁히지 않음
         if "general_retail_descriptive" in self.engine_items and goods_codes & self.general_retail:
-            return True  # (A2, v1.4.12) 종합 판매업(편의점업·슈퍼마켓업 …)은 v1.4.10 처럼
+            if not self.specific_retail(goods_codes):
+                return True  # (A2, v1.4.12) 종합 판매업(편의점업·슈퍼마켓업 …)은 v1.4.10 처럼
+            # (v1.4.13 general_retail_specific — 한계 정리 M-5②) 질의에 그 업종의 판매업
+            # 유사군이 따로 있으면(옷가게 세트의 의류 판매업 S2043·S2045) 종합 판매업(S2090)으로
+            # 넓히지 않는다
         return any(self.retail_classes.get(code, frozenset()) & wanted for code in goods_codes)
+
+    def specific_retail(self, goods_codes: frozenset[str]) -> bool:
+        """(v1.4.13 general_retail_specific) 질의의 유사군에 종합 판매업(S2090)이 있고 그 말고 그
+        업종의 판매업 유사군(파는 상품의 류가 있는 35류 코드)이 따로 있는가(옷가게 세트). 쌍을
+        판정하는 동안(query_goods — 질의 ∪ 후보 업종으로 판정)은 질의의 유사군만으로 본다 — 후보
+        업종 때문에 편의점 + 마카롱이 식별력 있는 말이 되거나, 후보의 S2090 이 카페 질의에서 넓히지
+        않게 되지 않도록(그런 쌍은 v1.4.12 그대로). 그 밖에는 넘겨받은 유사군(질의 하나만 판정할 때
+        — 질의의 유사군)."""
+        if "general_retail_specific" not in self.engine_items:
+            return False
+        query = _QUERY_GOODS.get()
+        codes = goods_codes if query is None else query
+        return bool(codes & self.general_retail) and any(
+            self.retail_classes.get(code) for code in codes - self.general_retail)
 
     def pair_names(self, name_a: str, name_b: str, goods_codes: Iterable[str] | None = None
                    ) -> tuple[str, str]:
@@ -891,7 +927,10 @@ class Distinctiveness:
         걸린 낱말은 평소 판정."""
         token = unicodedata.normalize("NFKC", str(token or "")).casefold().strip()
         goods = self._goods_key(goods_codes)
-        key = (token, goods) if famous_exception else (token, goods, False)
+        key: tuple = (token, goods) if famous_exception else (token, goods, False)
+        if "general_retail_specific" in self.engine_items and goods & self.general_retail:
+            # (v1.4.13) 같은 유사군이라도 쌍의 질의 유사군에 따라 (4)의 결과가 다르다
+            key += (self.specific_retail(goods),)
         cached = self._judge_cache.get(key)
         if cached is None:
             if len(self._judge_cache) >= JUDGE_CACHE_SIZE:
@@ -919,6 +958,8 @@ class Distinctiveness:
                         famous_exception: bool = True) -> TokenJudgement:
         if not token:
             return TokenJudgement(token, 0.0, ("빈 토큰",))
+        if "famous_function_word" in self.engine_items and token in FAMOUS_FUNCTION_WORDS:
+            return TokenJudgement(token, 0.0, (FUNCTION_WORD_REASON,))  # (v1.4.13) les
         if famous_exception and token in self.famous:
             if self.famous_industries is not None and goods and self._famous_withheld(token, goods):
                 return self._judge_uncached(token, goods, False)
@@ -1018,6 +1059,8 @@ class Distinctiveness:
         분리 — 약한 토큰 일반이 아니라 고시 단일 명칭만 본다. v1.4.10(ml/src/rules.py
         famous_no_split)부터 유명 예외 낱말(등록부 기준 목록 — 투썸플레이스·메가커피 …)은 나누지
         않는다."""
+        if name and "company_form_split" in self.engine_items:
+            name = _split_company_forms(name)  # (v1.4.13) 붙여 쓴 한글 회사 형태를 먼저
         if not name or not self.goods_names:
             return name
 
@@ -1387,7 +1430,7 @@ def build(
     no_split = famous if ("famous_no_split" in items and famous_industries is not None) else ()
     # 등록부 기준 목록일 때만 쓰는 항목(옛 목록·되돌리기에서는 예전 그대로)
     if famous_industries is None:
-        items -= {"famous_common_terms", "famous_piece_generic"}
+        items -= {"famous_common_terms", "famous_piece_generic", "famous_function_word"}
     return Distinctiveness(
         stats, famous=famous, famous_industries=famous_industries, class_tables=class_tables,
         no_split=no_split, engine_items=items - {"famous_no_split"},
@@ -1449,6 +1492,20 @@ def has_distinctive_part(name: str, goods_codes: Iterable[str] | None = None) ->
     return load_distinctiveness().has_distinctive_part(name, goods_codes)
 
 
+@contextlib.contextmanager
+def query_goods(codes: Iterable[str] | None):
+    """쌍(질의 ∪ 후보 업종)을 판정하는 동안 질의의 유사군을 정해 둔다 — v1.4.13
+    general_retail_specific 의 "질의에 그 업종의 판매업 유사군이 따로 있는가"를 질의만으로 보게
+    (Distinctiveness.specific_retail). 업종이 없는 질의는 빈 집합 — 그 조건이 거짓이라 v1.4.12 와
+    같다."""
+    normalized = frozenset(str(code).strip().upper() for code in codes or () if str(code).strip())
+    token = _QUERY_GOODS.set(normalized)
+    try:
+        yield
+    finally:
+        _QUERY_GOODS.reset(token)
+
+
 def pair_generic(
     name_a: str, name_b: str, goods_codes: Iterable[str] | None = None, *,
     weak_run_version: int = DEFAULT_WEAK_RUN_VERSION,
@@ -1462,6 +1519,22 @@ def combined_weak_run(
     version: int = DEFAULT_WEAK_RUN_VERSION,
 ) -> tuple[str, ...]:
     return load_distinctiveness().combined_weak_run(name_a, name_b, goods_codes, version=version)
+
+
+def _split_company_forms(name: str) -> str:
+    """붙여 쓴 한글 회사 형태를 낱말로 뗀다(마크렌즈주식회사 → 마크렌즈 주식회사, 주식회사마크렌즈 →
+    주식회사 마크렌즈). 회사 형태만으로 된 낱말은 그대로."""
+
+    def _split(match: re.Match) -> str:
+        run = match.group(0)
+        for form in COMPANY_FORMS_HANGUL:
+            if run.endswith(form):
+                return f"{run[:-len(form)]} {form}"
+            if run.startswith(form):
+                return f"{form} {run[len(form):]}"
+        return run
+
+    return _COMPANY_RUN.sub(_split, name)
 
 
 def split_goods_suffix(name: str) -> str:

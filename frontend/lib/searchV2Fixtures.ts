@@ -2,7 +2,7 @@ import type { SearchV2Response } from "@/lib/contracts";
 
 /**
  * 2026-10-25 의 API 계약 v2 §3 예시를 옮겨 온 화면 시험용 픽스처(`meta.model_version` 칸은 v1.4 서비스
- * 반영 때 "risk_model_v1.4" 로 고침). 지금 계약 §3 예시(v1.4.12 실제 응답 —
+ * 반영 때 "risk_model_v1.4" 로 고침). 지금 계약 §3 예시(v1.4.13 실제 응답 —
  * frontend/test/fixtures/search-v2-*.json)와 값이 다르다. ResultViewV2·ResultExtras 시험이 화면 동작을 보려고
  * 쓰며 시험이 이 값에 맞춰져 있으니 값은 바꾸지 말 것.
  */

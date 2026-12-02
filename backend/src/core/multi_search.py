@@ -100,7 +100,11 @@ from src import name_words as nw  # noqa: E402
 from src import photo_mark  # noqa: E402
 from src.axes import goods_map as gm  # noqa: E402
 from src.axes import x3_semantic as x3  # noqa: E402
-from src.axes.distinctiveness import Distinctiveness, load_distinctiveness  # noqa: E402
+from src.axes.distinctiveness import (  # noqa: E402
+    Distinctiveness,
+    load_distinctiveness,
+    query_goods,
+)
 from src.axes.pair_axes import (  # noqa: E402
     PairAxes,
     clean_input_name,  # noqa: F401 — API 가 같은 정리를 쓰도록 여기서 내보낸다(견고성 점검 R-P1-6)
@@ -1390,12 +1394,15 @@ def _name_words(distinct: Distinctiveness, split_name: str | None, goods: frozen
         judged = distinct.judge_name(split_name, goods)
         weak = {judgement.token for judgement in judged if judgement.is_weak}
         used: dict[str, object] = {}  # 요부 후보로 쓰인 약한 낱말 → 그 쌍의 판정
-        for candidate in candidates:
-            for token in candidate.query_tokens:
-                if token in weak and token not in used:
-                    record = state.by_appno.get(candidate.id)
-                    pair = (goods or frozenset()) | (record.goods if record else frozenset())
-                    used[token] = distinct.judge(token, pair or None)
+        # 쌍의 판정은 compute_pair_axes 와 같게 — v1.4.13 general_retail_specific 의 조건은 질의의
+        # 유사군만으로(query_goods)
+        with query_goods(goods):
+            for candidate in candidates:
+                for token in candidate.query_tokens:
+                    if token in weak and token not in used:
+                        record = state.by_appno.get(candidate.id)
+                        pair = (goods or frozenset()) | (record.goods if record else frozenset())
+                        used[token] = distinct.judge(token, pair or None)
         return nw.describe([used.get(judgement.token, judgement) for judgement in judged],
                            split_name)
     except Exception as exc:
