@@ -222,6 +222,19 @@ CONTAIN_MIN_SYLLABLES: Final = 3
 CONTAIN_MIN_COVERAGE: Final = 0.5
 CONTAIN_BASE_SCORE: Final = 0.9
 
+# 엔진 규칙 v1.4.14(통합 모델 설계 §7-24 — ml/src/rules.py 의 x1_* 항목).
+# phonetic_similarity 의 variants 로만 켜며 기본은 모두 꺼짐(위 상수·포함 검사 그대로). 값은 측정
+# 전에 고정했다.
+#   inner_contain  포함 검사를 가운데 포함까지(더스타벅스카페 ↔ 스타벅스) — 최소 음절·비율·점수
+#                  그대로
+#   swapped_order  같은 길이(SWAP_MIN_PART × 2 음절 이상) 후보의 한쪽을 두 부분으로 나눠 순서를 바꾼
+#                  꼴과의 유사도 × SWAP_FACTOR(부산에어 ↔ 에어부산) — 양쪽을 바꿔 보아 대칭
+VARIANT_INNER_CONTAIN: Final = "inner_contain"
+VARIANT_SWAPPED_ORDER: Final = "swapped_order"
+VARIANTS: Final = (VARIANT_INNER_CONTAIN, VARIANT_SWAPPED_ORDER)
+SWAP_MIN_PART: Final = 2
+SWAP_FACTOR: Final = 0.9
+
 # ② 음절 위치별 가중치. 긴 쪽 음절 수 n 으로 고른다. "첫음절 2배"가 기준선이며 짧을수록 강조.
 #    - n<=2 : 첫음절 3배, 둘째 1.5배 (2음절 상표는 첫음절이 사실상 전부)
 #    - 3~4  : 첫음절 2배, 둘째 1.5배, 나머지 1배 (판례 기준선)
@@ -1385,21 +1398,36 @@ def _contain_allowed(x: str, y: str, generic_only_a: bool, generic_only_b: bool)
     return not generic_only_a if len(x) <= len(y) else not generic_only_b
 
 
-def _contain_sim(x: str, y: str) -> float:
+def _contain_sim(x: str, y: str, *, inner: bool = False) -> float:
     """붙여쓴 결합어 포함 점수(분리관찰). 조건에 안 맞으면 0.0. 대칭.
 
     x, y 는 음절만 남긴 후보 문자열이라 len 이 곧 음절 수다. 짧은 쪽이 긴 쪽의 접두 또는 접미이고
     CONTAIN_MIN_SYLLABLES 음절 이상, 길이 비율이 CONTAIN_MIN_COVERAGE 이상일 때만 점수를 준다.
+    inner(v1.4.14 inner_contain)는 가운데 포함도 — 최소 음절·길이 비율·점수 식은 그대로.
     """
     short, long_ = (x, y) if len(x) <= len(y) else (y, x)
     if len(short) < CONTAIN_MIN_SYLLABLES or len(short) == len(long_):
         return 0.0
-    if not (long_.startswith(short) or long_.endswith(short)):
+    edge = long_.startswith(short) or long_.endswith(short)
+    if not (edge or (inner and short in long_)):
         return 0.0
     ratio = len(short) / len(long_)
     if ratio < CONTAIN_MIN_COVERAGE:
         return 0.0
     return CONTAIN_BASE_SCORE + (1.0 - CONTAIN_BASE_SCORE) * ratio
+
+
+def _swap_sim(x: str, y: str) -> float:
+    """(v1.4.14 swapped_order) 어순이 바뀐 결합 — 같은 길이(SWAP_MIN_PART × 2 음절 이상)
+    후보의 한쪽을 두 부분(각 SWAP_MIN_PART 음절 이상)으로 나눠 순서를 바꾼 꼴과의 유사도 ×
+    SWAP_FACTOR 의 최댓값. 양쪽을 각각 바꿔 보아 대칭. 조건에 안 맞으면 0.0."""
+    n = len(x)
+    if n != len(y) or n < 2 * SWAP_MIN_PART:
+        return 0.0
+    best = 0.0
+    for cut in range(SWAP_MIN_PART, n - SWAP_MIN_PART + 1):
+        best = max(best, _syllable_sim(x[cut:] + x[:cut], y), _syllable_sim(x, y[cut:] + y[:cut]))
+    return SWAP_FACTOR * best
 
 
 # =====================================================================================
@@ -1452,7 +1480,8 @@ def normalize_name(name: str, *, extra_generic: frozenset[str] = frozenset()) ->
 
 
 def phonetic_similarity(
-    name_a: str, name_b: str, *, extra_generic: frozenset[str] = frozenset()
+    name_a: str, name_b: str, *, extra_generic: frozenset[str] = frozenset(),
+    variants: frozenset[str] = frozenset(),
 ) -> float:
     """호칭(발음) 유사도. 0.0~1.0, 높을수록 유사. 대칭·결정적이며 어떤 문자열에도 예외 없이 반환.
 
@@ -1463,7 +1492,15 @@ def phonetic_similarity(
         name_a: 상표명 A.
         name_b: 상표명 B.
         extra_generic: 양쪽에 공통으로 적용할 상품 의존 보통명칭 집합.
+        variants: 엔진 규칙 v1.4.14의 변형(VARIANTS — 모듈 상수 설명). 기본은 빈 집합(지금
+            정의 그대로). 모르는 이름이면 ValueError(호출자의 오류 — 이름 입력과 무관).
     """
+    chosen = frozenset(variants)
+    unknown = chosen - set(VARIANTS)
+    if unknown:
+        raise ValueError(f"x1_phonetic: 모르는 변형 {sorted(unknown)} — {VARIANTS} 중에서")
+    inner = VARIANT_INNER_CONTAIN in chosen
+    swapped = VARIANT_SWAPPED_ORDER in chosen
     generic = frozenset(extra_generic)
     text_a, text_b = _as_text(name_a), _as_text(name_b)
     candidates_a = _candidates_cached(text_a, generic)
@@ -1478,7 +1515,9 @@ def phonetic_similarity(
         for y in candidates_b:
             score = _syllable_sim(x, y)
             if _contain_allowed(x, y, generic_only_a, generic_only_b):
-                score = max(score, _contain_sim(x, y))
+                score = max(score, _contain_sim(x, y, inner=inner))
+            if swapped:
+                score = max(score, _swap_sim(x, y))
             if score > best:
                 best = score
                 if best >= 1.0:

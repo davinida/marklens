@@ -18,6 +18,8 @@ from src.axes import goods_map as gm
 from src.axes import x3_pieces
 from src.axes.pair_axes import compute_pair_axes
 
+from scripts import pairs_features as pf
+
 ENVS = (rules.ENV, rules.ITEMS_ENV, "MARKLENS_FAMOUS_TOKENS", "MARKLENS_X3_SCORER")
 GOODS_MAP = Path(__file__).resolve().parents[2] / "shared" / "goods_map" / "goods_map.json.gz"
 BAKERY = frozenset({"G0301", "S2003"})
@@ -120,6 +122,20 @@ def test_general_retail_specific_reads_only_the_query_codes_in_a_pair(goods_map,
             with dx.query_goods(query):
                 for word in ("마카롱", "커피", "bistro", "fast", "만두", "침대", "안경"):
                     assert engine.judge(word, codes) == old.judge(word, codes), (word, query, codes)
+
+
+def test_training_features_read_the_query_codes_like_the_service(goods_map):
+    """학습 특징(pairs_features.name_axes)도 A(질의 자리)의 유사군만으로 general_retail_specific 을
+    본다 — 서비스 compute_pair_axes 와 같게(2026-12-02). A 를 주지 않으면 예전처럼 합집합으로."""
+    engine = _model(goods_map)
+    clothing_retail = frozenset({"S2043"})
+    service = compute_pair_axes("블루 마카롱", "마카롱 정원", model=engine, goods_a=CONVENIENCE,
+                                goods_b=clothing_retail)
+    union = CONVENIENCE | clothing_retail
+    row = pf.name_axes("블루 마카롱", "마카롱 정원", union, engine, CONVENIENCE)
+    assert "마카롱" in service.generic and "마카롱" in row["weak_a"].split(";")
+    old = pf.name_axes("블루 마카롱", "마카롱 정원", union, engine)  # A 없이 — 합집합으로
+    assert "마카롱" not in old["weak_a"].split(";")
 
 
 # --------------------------------------------------------------- famous_function_word (F-9)

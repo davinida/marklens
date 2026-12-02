@@ -97,18 +97,20 @@ if str(paths.ML_ROOT) not in sys.path:
 from src import famous_runtime as fr  # noqa: E402
 from src import mark_type as mt  # noqa: E402
 from src import name_words as nw  # noqa: E402
-from src import photo_mark  # noqa: E402
+from src import photo_mark, rules  # noqa: E402
 from src.axes import goods_map as gm  # noqa: E402
 from src.axes import x3_semantic as x3  # noqa: E402
 from src.axes.distinctiveness import (  # noqa: E402
     Distinctiveness,
     load_distinctiveness,
     query_goods,
+    split_company_forms,
 )
 from src.axes.pair_axes import (  # noqa: E402
     PairAxes,
     clean_input_name,  # noqa: F401 — API 가 같은 정리를 쓰도록 여기서 내보낸다(견고성 점검 R-P1-6)
     clean_name,
+    compare_rules,
     compute_pair_axes,
     normalize_codes,
 )
@@ -1228,7 +1230,10 @@ def _validate_inputs(image, name, goods_codes, type_override, top_k):
     if top_k is not None and (isinstance(top_k, bool) or not isinstance(top_k, int)
                               or not TOP_K_MIN <= top_k <= TOP_K_MAX):
         raise ValueError(f"top_k 는 {TOP_K_MIN}~{TOP_K_MAX} 정수여야 해요 (받은 값: {top_k!r}).")
-    query_name = clean_name(name) or None
+    # 비교에 쓰는 이름(v1.4.14 latin_confusables·syllable_join — pair_axes.compare_name 과
+    # 같게, 항목이 꺼져 있으면 clean_name 그대로). 입력 원문·화면 표시는 그대로다(질의 이름은 응답에
+    # 싣지 않음)
+    query_name = compare_rules(clean_name(name)) or None
     goods = valid_goods(goods_codes)[0] or None  # 형식이 안 맞는 코드는 무시(API 는 422)
     override = str(type_override).strip() if type_override is not None else ""
     if override and override not in mt.OVERRIDE_TYPES:
@@ -1236,6 +1241,25 @@ def _validate_inputs(image, name, goods_codes, type_override, top_k):
     if image is None and query_name is None and goods is None:
         raise EmptyQueryError("image, name, goods_codes 중 하나는 있어야 해요.")
     return query_name, goods, override
+
+
+def _pool_name(query_name: str | None) -> str | None:
+    """후보 풀(발음·철자·관념)에 넘길 질의 이름 — v1.4.14 company_form_pools 가 켜져 있으면
+    붙여 쓴 회사 형태를 뗀 꼴(스타벅스커피주식회사 → 스타벅스커피 주식회사 — 축이 쓰는 분리와 같게),
+    아니면 그대로."""
+    if query_name and rules.enabled("company_form_pools"):
+        return split_company_forms(query_name)
+    return query_name
+
+
+def _famous_name(name: str | None, query_name: str | None) -> str | None:
+    """유명 상표 확인에 넘길 이름 — 지금은 입력 원문. 비교용 이름(v1.4.14 latin_confusables·
+    syllable_join)이나 회사 형태를 뗀 꼴(company_form_pools)이 다듬은 원문(clean_name)과 다를 때만
+    그 꼴을 넘긴다(잠긴 판정 모듈은 그대로 — 넘기는 이름만). 이름이 없으면 None."""
+    if query_name is None:
+        return None
+    pooled = _pool_name(query_name)
+    return pooled if pooled != clean_name(name) else name
 
 
 def search_pool(
@@ -1298,8 +1322,9 @@ def search_pool(
             counts["image"] += 1
         lap("이미지 풀")
     split_name = distinct.split_goods_suffix(query_name) if query_name else None
+    pool_name = _pool_name(query_name)
     if query_name:
-        for match in phonetic_search.search(query_name, POOL_PHONETIC, 0.0).matches:
+        for match in phonetic_search.search(pool_name, POOL_PHONETIC, 0.0).matches:
             record = state.by_appno.get(match.entry.application_number)
             if record is None or match.similarity <= 0.0:
                 continue
@@ -1307,7 +1332,7 @@ def search_pool(
             counts["phonetic"] += 1
         lap("발음 풀")
         scored = [  # 철자 풀도 모델이 요구하는 철자 버전으로(v1.3·v1.4 = v1)
-            (orthographic_similarity(query_name, record.title, version=spelling), record)
+            (orthographic_similarity(pool_name, record.title, version=spelling), record)
             for record in state.spelling_entries
         ]
         scored = [item for item in scored if item[0] > 0.0]
@@ -1320,7 +1345,7 @@ def search_pool(
             try:
                 # labse: 후보의 관념 값과 같은 점수(쌍의 약한 낱말은 질의 업종도 넣어)
                 semantic = semantic_search.search(
-                    query_name, POOL_SEMANTIC, config.X3_MIN_SCORE, goods=goods,
+                    pool_name, POOL_SEMANTIC, config.X3_MIN_SCORE, goods=goods,
                     weak_run_version=rm.weak_run_version(model))
             except RuntimeError as exc:  # 캐시·모델 실패 — 관념 축 없이 진행
                 x3_on = False
@@ -1529,7 +1554,7 @@ def multi_search(
         clock = time.perf_counter()
         try:
             outcome = fr.check(
-                runtime, name=name if query_name is not None else None, goods=goods,
+                runtime, name=_famous_name(name, query_name), goods=goods,
                 ocr_text=query_type.suggested_name, embedding=pooled.embedding,
                 query_kind=_famous_query_kind(query_type), query_photo=pooled.query_photo,
                 level=nameless_level(query_type))

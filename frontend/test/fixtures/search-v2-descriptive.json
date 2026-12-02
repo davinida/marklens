@@ -250,7 +250,7 @@
     "candidates": []
   },
   "meta": {
-    "model_version": "risk_model_v1.4.13",
+    "model_version": "risk_model_v1.4.14",
     "grade_precision": 0.7039,
     "thresholds": {
       "grade": {
@@ -287,7 +287,7 @@
       "goods": 20,
       "total": 55
     },
-    "elapsed_ms": 262
+    "elapsed_ms": 275
   },
   "dataset_info": {
     "총_상표수": 1469,

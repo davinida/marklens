@@ -91,7 +91,7 @@ __all__ = [
     "goods_index", "read_descriptive_terms", "validate_descriptive_terms", "unapproved_terms",
     "update_descriptive_approvals", "read_weak_overrides", "update_weak_overrides",
     "DESCRIPTIVE_TERMS", "DESCRIPTIVE_KINDS", "THETA", "THETA_A", "THETA_N",
-    "WEAK_RUN_VERSIONS", "DEFAULT_WEAK_RUN_VERSION", "query_goods",
+    "WEAK_RUN_VERSIONS", "DEFAULT_WEAK_RUN_VERSION", "query_goods", "split_company_forms",
 ]
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -1519,6 +1519,12 @@ def combined_weak_run(
     version: int = DEFAULT_WEAK_RUN_VERSION,
 ) -> tuple[str, ...]:
     return load_distinctiveness().combined_weak_run(name_a, name_b, goods_codes, version=version)
+
+
+def split_company_forms(name: str) -> str:
+    """붙여 쓴 한글 회사 형태를 낱말로 뗀 이름(v1.4.13 company_form_split 과 같은 분리) — 엔진이
+    후보 풀·유명 상표 확인에 넘길 때(v1.4.14 company_form_pools)."""
+    return _split_company_forms(name or "")
 
 
 def _split_company_forms(name: str) -> str:

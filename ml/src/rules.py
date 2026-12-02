@@ -1,7 +1,10 @@
-"""엔진 규칙의 판 — 고친 작은 규칙들을 판마다 켜고 끈다(통합 모델 설계 §7-18·§7-20·§7-21).
+"""엔진 규칙의 판 — 고친 작은 규칙들을 판마다 켜고 끈다(통합 모델 설계 §7-18·§7-20·§7-21·§7-23·
+§7-24).
 
 판(MARKLENS_RULES)
-    v1.4.13  기본 — v1.4.12 의 항목 + 붙여 쓴 회사 형태·종합 판매업은 그 업종의 판매업이 있으면
+    v1.4.14  기본 — v1.4.13 의 항목 + 닮은 글자·음절마다 띄운 이름·X1 가운데 포함·X1 어순이 바뀐
+             결합·회사 형태를 뗀 이름을 후보 풀과 유명 상표 확인에도(§7-24).
+    v1.4.13  v1.4.12 의 항목 + 붙여 쓴 회사 형태·종합 판매업은 그 업종의 판매업이 있으면
              넓히지 않음·같은 약한 낱말의 관념 상한·기능어 les(§7-23).
     v1.4.12  v1.4.11 의 항목 + (3)(4)가 잘못 좁힌 두 갈래의 보정(§7-21).
     v1.4.11  v1.4.10 의 항목 + 식별력 판정의 정리 다섯(§7-20).
@@ -47,10 +50,24 @@
     famous_function_word 유명 예외 낱말 가운데 기능어 les(TOUS LES JOURS)를 영문 기능어로(엔진
                          모델에만)
 
+    아래 다섯은 v1.4.14(2026-12-02, 통합 모델 설계 §7-24 — 항목마다 따로 재서 조건을 맞춘 것):
+    latin_confusables    비교용 이름에서 라틴 글자와 섞인 키릴·그리스 닮은 글자를 라틴으로
+                         (STARBUCKS 의 A 를 키릴 글자로 — 한계 정리 M-19 ①) — pair_axes.compare_name
+    syllable_join        비교용 이름에서 한 음절 한글 낱말이 이어진 구간을 붙여 견줌(블 루 커 피 —
+                         M-19 ②) — pair_axes.compare_name
+    x1_inner_contain     X1 포함 검사를 가운데 포함까지(더스타벅스카페 — M-21) — x1_phonetic
+    x1_swapped_order     X1 어순이 바뀐 결합(부산에어 / 에어부산 — M-21) — x1_phonetic
+    company_form_pools   질의의 붙여 쓴 회사 형태를 뗀 꼴을 후보 풀·유명 상표 확인에도(M-3) —
+                         backend multi_search
+
 시험했지만 넣지 않은 것: 관념의 '흔한 말 + 다른 말' 두 낱말 상한(x3_weak_pair — 3차 기준용
 번역어·동의어에서 단독 규칙이 켜지는 수가 37 → 31 로 미리 정한 한도 3쌍보다 많이 줄어, 통합 모델
 설계 §7-18 2절). v1.4.13 후보 가운데 famous_weak_with_others(약한 표기가 다른 말과 함께면 유명
-예외를 안 씀 — 텍사스 BBQ 가 요부 없는 이름이 되어 여전히 위험)는 넣지 않았다(§7-23).
+예외를 안 씀 — 텍사스 BBQ 가 요부 없는 이름이 되어 여전히 위험)는 넣지 않았다(§7-23). v1.4.14
+후보 가운데 X1 두 음절 포함(x1_two_syllable — 지어낸 이름 대조군 1.5 → 12.0% 등 조건 3 미달)·붙여 쓴
+한글 낱말 끝의 약한 낱말 떼기(hangul_weak_suffix — 치과의 전역 점수가 θ 와 같은 0.5 라 바른치과가
+나뉘지 않아 목표 미달)·철자 v3(문자 종류가 다른 토큰은 짝 계산에서 빼기 — 3차 진행 조건 CI 하한
+−0.125)는 넣지 않았다(§7-24).
 
 MARKLENS_RULES_ITEMS(측정 전용) — 쉼표로 적은 항목만 켠다(가장 새 판일 때). 항목마다 따로 잴 때
 쓴다(model_leftovers_check). 서비스에서는 쓰지 않는다.
@@ -62,7 +79,7 @@ import os
 
 ENV = "MARKLENS_RULES"
 ITEMS_ENV = "MARKLENS_RULES_ITEMS"
-CURRENT = "v1.4.13"
+CURRENT = "v1.4.14"
 PREVIOUS = "v1.4.9"  # 예전 되돌리기가 뜻하는 판(항목 모두 끔)
 ITEMS_V1410 = ("short_spelling", "x3_english_names", "famous_no_split")
 ITEMS_V1411 = ("famous_common_terms", "company_forms", "generic_name_codes",
@@ -70,9 +87,13 @@ ITEMS_V1411 = ("famous_common_terms", "company_forms", "generic_name_codes",
 ITEMS_V1412 = ("food_service_generic", "general_retail_descriptive")
 ITEMS_V1413 = ("company_form_split", "general_retail_specific", "x3_same_weak_cap",
                "famous_function_word")
-ITEMS = ITEMS_V1410 + ITEMS_V1411 + ITEMS_V1412 + ITEMS_V1413
+ITEMS_V1414 = ("latin_confusables", "syllable_join", "x1_inner_contain", "x1_swapped_order",
+               "company_form_pools")
+ITEMS = ITEMS_V1410 + ITEMS_V1411 + ITEMS_V1412 + ITEMS_V1413 + ITEMS_V1414
 # 판 → 그 판에서 켜지는 항목
-MODE_ITEMS: dict[str, tuple[str, ...]] = {"v1.4.13": ITEMS,
+MODE_ITEMS: dict[str, tuple[str, ...]] = {"v1.4.14": ITEMS,
+                                          "v1.4.13": ITEMS_V1410 + ITEMS_V1411 + ITEMS_V1412
+                                          + ITEMS_V1413,
                                           "v1.4.12": ITEMS_V1410 + ITEMS_V1411 + ITEMS_V1412,
                                           "v1.4.11": ITEMS_V1410 + ITEMS_V1411,
                                           "v1.4.10": ITEMS_V1410, "v1.4.9": ()}
@@ -80,7 +101,7 @@ MODES = tuple(MODE_ITEMS)
 OLDER_ROLLBACKS = (("MARKLENS_FAMOUS_TOKENS", "legacy"), ("MARKLENS_X3_SCORER", "minilm"))
 
 __all__ = ["CURRENT", "ENV", "ITEMS", "ITEMS_ENV", "ITEMS_V1410", "ITEMS_V1411", "ITEMS_V1412",
-           "ITEMS_V1413", "MODES",
+           "ITEMS_V1413", "ITEMS_V1414", "MODES",
            "MODE_ITEMS", "PREVIOUS", "active_items", "enabled", "rules_mode"]
 
 

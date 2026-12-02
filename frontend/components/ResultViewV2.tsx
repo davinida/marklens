@@ -33,6 +33,7 @@ import {
   showsWholeNameLine,
 } from "@/lib/descriptiveNotice";
 import { ANNOUNCE_TEXT } from "@/lib/announce";
+import { MARGIN_NOTICE_TEXT } from "@/lib/margin";
 import { josaEulReul, josaEunNeun, josaEuroRo, josaIGa } from "@/lib/josa";
 import {
   REFERENCE_NOTE,
@@ -912,6 +913,7 @@ export default function ResultViewV2({
   query,
   onAddName,
   onRetryLogo,
+  largeMargin = false,
 }: {
   result: SearchV2Response;
   queryPreview: string | null;
@@ -933,6 +935,8 @@ export default function ResultViewV2({
   onAddName?: (name: string | null) => void;
   /** 사진 안내의 "로고 파일로 다시 하기" — 이름·업종은 그대로, 사진만 비우고 로고 고르기로. */
   onRetryLogo?: () => void;
+  /** 자른 로고의 균일한 여백이 넓은가(화면에서 잰 값 — lib/margin.ts, 한계 정리 M-19 ③). 응답과 무관. */
+  largeMargin?: boolean;
 }) {
   const { overall, candidates, meta } = result;
   const view = overall.grade ? GRADE_VIEW[overall.grade] : null;
@@ -989,6 +993,14 @@ export default function ResultViewV2({
       )}
       {famousAfterNotice && famousBanner}
       {photoNotice && <PhotoNotice text={photoNotice} onRetryLogo={onRetryLogo} />}
+      {largeMargin && (
+        <p
+          data-testid="margin-notice"
+          className="rounded-lg border border-line bg-card px-4 py-3 text-[12.5px] leading-relaxed text-ink break-words"
+        >
+          {MARGIN_NOTICE_TEXT}
+        </p>
+      )}
       {logoOnlyKind && (
         <LogoOnlyNotice
           kind={logoOnlyKind}

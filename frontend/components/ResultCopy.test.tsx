@@ -225,3 +225,16 @@ describe("계약 픽스처 전부로 그린 결과 화면 — 프런트가 만�
     expect(hidden).toBe(0);
   });
 });
+
+describe("자른 로고의 넓은 여백 안내(한계 정리 M-19 ③)", () => {
+  it("화면이 잰 여백이 넓을 때만 안내한다(응답과 무관)", () => {
+    const image = SearchV2ResponseSchema.parse(imageFixture);
+    const view = render(
+      <ResultViewV2 result={image} queryPreview={null} queryHasName={false} onReset={vi.fn()} largeMargin />,
+    );
+    expect(screen.getByTestId("margin-notice")).toHaveTextContent("여백을 잘라 다시 해 보세요");
+    view.unmount();
+    render(<ResultViewV2 result={image} queryPreview={null} queryHasName={false} onReset={vi.fn()} />);
+    expect(screen.queryByTestId("margin-notice")).toBeNull();
+  });
+});

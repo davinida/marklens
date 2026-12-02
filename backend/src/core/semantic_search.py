@@ -49,7 +49,7 @@ from src.axes.distinctiveness import (  # noqa: E402
     load_distinctiveness,
     query_goods,
 )
-from src.axes.pair_axes import clean_input_name, clean_name  # noqa: E402
+from src.axes.pair_axes import clean_input_name, compare_name  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -178,7 +178,7 @@ def _labse_entries(records: list[dict]) -> tuple[list[SemanticEntry], int, list[
         name = str(record.get("상표한글명") or "").strip()
         if not name and english_names:  # 엔진 후보의 이름(한글명, 없으면 영문명)과 같게
             name = str(record.get("상표영문명") or "").strip()
-        split = distinct.split_goods_suffix(clean_name(name)) if name else ""
+        split = distinct.split_goods_suffix(compare_name(name)) if name else ""
         if not split or not x3.has_meaning(split):
             excluded += 1
             continue
@@ -350,7 +350,7 @@ def labse_scores(query: str, entries: list[SemanticEntry], goods: frozenset[str]
     같이 다듬고(clean_name → 상품 접미어 분리), 쌍의 약한 낱말은 질의 업종 ∪ 항목 업종으로. 판정이
     꺼진 항목은 None."""
     distinct = _distinct()
-    query_split = distinct.split_goods_suffix(clean_name(query))
+    query_split = distinct.split_goods_suffix(compare_name(query))
     query_codes = frozenset(goods or ())
     items = []
     resplit: dict[int, float | None] = {}
@@ -424,7 +424,7 @@ def search(name: str, top_k: int, min_score: float, *, goods: frozenset[str] | N
 def _search_labse(query: str, top_k: int, min_score: float, goods: frozenset[str] | None,
                   weak_run_version: int) -> SemanticSearchResult:
     started = time.perf_counter()
-    query_split = _distinct().split_goods_suffix(clean_name(query))
+    query_split = _distinct().split_goods_suffix(compare_name(query))
     has_meaning = x3.has_meaning(query_split)
     query_text = x3_pieces.full_text(query_split) if has_meaning else ""
     matches: list[SemanticMatch] = []
