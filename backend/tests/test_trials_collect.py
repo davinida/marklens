@@ -2644,6 +2644,15 @@ def test_review_bundle_round_sample_is_stratified_by_type_and_keeps_other_rounds
     wide = tc.select_type_sample(rows, "2", 20, 0)
     assert [row["층"] for row in wide].count("2차/도형계") == 5 and len(wide) == 13
     assert tc.select_type_sample(rows, "3", 6, 0) == []
+    # fill(4차부터): 앞부분은 채우지 않은 표본 그대로, 모자란 만큼을 다른 묶음의 남은 행으로
+    filled = tc.select_type_sample(rows, "2", 12, 0, fill=True)
+    assert filled[:len(tc.select_type_sample(rows, "2", 12, 0))] == tc.select_type_sample(
+        rows, "2", 12, 0)
+    assert len(filled) == 12 and [row["층"] for row in filled].count("2차/문자계(채움)") == 1
+    keys = [(row["심판번호"], row["상표B_번호"]) for row in filled]
+    assert len(set(keys)) == len(keys)  # 같은 행을 두 번 뽑지 않는다
+    assert tc.select_type_sample(rows, "2", 6, 0, fill=True) == picked  # 모자라지 않으면 같다
+    assert len(tc.select_type_sample(rows, "2", 40, 0, fill=True)) == 13  # 대상 전부가 상한
 
     args = ("review", "--bundle", "--round", "2", "--n", "6", "--seed", "0",
             "--weak-tokens", str(tmp_path / "none.json"))
