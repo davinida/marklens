@@ -6,6 +6,8 @@ MarkLens는 상표(도형·결합상표)의 출처 혼동 위험도를 외관·�
 결과는 참고 정보입니다. 상표 등록 가능성, 침해 여부, 법적 위험 확률 또는 검색
 범위 밖 권리의 부재를 판정하지 않습니다.
 
+**최종보고서**: [MarkLens 최종보고서(PDF)](docs/MarkLens_최종보고서.pdf) — 저장소에 올린 공개본이라 등록상표 이미지와 개인 출원인 이름은 가렸습니다.
+
 ## 현재 상태
 
 기준일 2026-12-02(서비스 v1.4.16 — 학기 코드 동결 판, 무작위 4차 평가 AUC 0.531 — 통합 모델 설계 §7-27; 엔진 규칙 v1.4.16 의 설명적 이름 상한 C''' 를 더함, 그 전 v1.4.15 는 관념 단독 기준 0.8665 → 0.831; 계수·등급 기준은 v1.4.12 그대로). 여러 절에서 쓰는 수치(테스트 수·유사군 보유·모델 버전·정답 쌍 수 등)는 이 표에만 적고,
@@ -29,7 +31,7 @@ MarkLens는 상표(도형·결합상표)의 출처 혼동 위험도를 외관·�
 | [등록상표 DB](#등록상표-db) | 완료 | 1,469건 = 기존 수집 1,100 + 유명 브랜드 283(30개 브랜드·13개 업종) + 유명 브랜드(대표 표장) 86 · generation `20261125T150922Z-65899354a8f6`(2026-11-26 승격) · 유사군 보유 1,469/1,469 · 유형 결합 1,281·도형 178·문자 10 · 기동 캐시 X1 발음 1,241·X3 관념 783(LaBSE)·X2 철자 1,292·상품 변환표 91,591 |
 | [유명 상표 확인 단계](#유명-상표-확인-단계) | 완료 | 서비스 연결 v1.4.7(2026-11-26) — 등록부 58 브랜드·표기 129·표장 542, 확정 파일 `shared/famous_check_confirmed.json`(약한 일치 조건 W2) · 판정의 바닥이 전체 등급보다 높을 때만 전체 등급을 올리고 맨 위 배너 · 후보 목록은 확인 없을 때와 같음 · 추가 시간 질의당 중앙값 7.5ms · 등록부·확정 파일이 없거나 해시가 다르면 검색 준비 안 됨 |
 | [정답 데이터(심결례)](#정답-데이터) | 완료 | 라벨 1,084행 = 유사 451·비유사 382·제외 251(1차 430·2차 346·3차 140·4차 168 — 4차는 평가에만) · 도형계 유사·비유사 125행·문자계 667행 · 지금 계수의 학습 특징 597행(1차 350·2차 247) · 12월 재학습 입력 683행(1·2차 597 + 3차 학습용 86) + 3차 확인용 21행 · 무작위 4차로 잰 v1.4.16 AUC 0.531(0.385–0.665, 128행 — [통합 모델 설계 §7-27](docs/MarkLens_통합모델_설계.md)) · 보관: 비공개 데이터 저장소 `marklens-data` 의 `trials/`(`ml/data/trials/`) — [통합 모델 설계 §6-1](docs/MarkLens_통합모델_설계.md) |
-| [테스트](#검증-명령) | 완료 | Python `2252 passed, 46 skipped`(가짜 ML 모드 — xfail 0; 건너뜀 중 20 은 새 관념 점수의 실제 모델 시험) · X3 실제 모델 `250 passed`(관념 축 219 + 조각 비교 31) · Vitest `602 passed`(35 파일) · Playwright `54 passed, 48 skipped`(접근성 점검 24건은 데스크톱 프로젝트에서만) |
+| [테스트](#검증-명령) | 완료 | Python `2269 passed, 46 skipped`(가짜 ML 모드 — xfail 0; 건너뜀 중 20 은 새 관념 점수의 실제 모델 시험) · X3 실제 모델 `250 passed`(관념 축 219 + 조각 비교 31) · Vitest `605 passed`(35 파일) · Playwright `54 passed, 48 skipped`(접근성 점검 24건은 데스크톱 프로젝트에서만) · 동결 판 `v1.0-semester2` 은 Python 2252·Vitest 602(그 뒤 견고성 시험 20 을 더함) |
 | [CI](#ci) | 완료 | GitHub Actions 4잡(python · frontend · deployment-config · backend-image) |
 | [공개 배포](#공개-배포-준비) | 보류 | 템플릿만 제공 — 실제 도메인·TLS·계정 배포는 하지 않음 |
 
@@ -105,7 +107,7 @@ MARKLENS_GOODS_RATELIMIT=600/minute bash scripts/dev-start.sh
 - 검색 입력은 `POST /search/v2`(API 계약 v2)의 세 입력(이미지·상표명·지정상품 유사군 중 하나 이상)입니다 — API·BFF·zod·gateway(PR #69)·결과 화면 v2(PR #72)·E2E v2 까지 연결됐습니다(2026-10-27). 이미지 1개만 받던 v1 `POST /search` 는 2026-11-21 제거했습니다.
 - 상표명 확인(`/name-check`)은 검색과 분리된 별도 기능이며 검색 점수에 영향을 주지 않습니다.
 - X1은 `POST /phonetic-search`로 최소 연결되어 상표명 확인 패널에 발음 유사 후보를 보여 줍니다. 검색 위험도에는 v2 엔진의 `x1` 축으로 들어갑니다.
-- X3는 같은 방식으로 `POST /semantic-search`에 연결되어 같은 패널에 관념 유사 후보(최대 5건, 하한 0.55)를 보여 줍니다. 기동 시 DB 상표명 중 관념이 있는 이름을 임베딩해 캐시하며 `MARKLENS_X3_ENABLED=0`이면 이 엔드포인트만 503입니다.
+- X3는 같은 방식으로 `POST /semantic-search`에 연결되어 같은 패널에 관념 유사 후보(최대 5건, 하한 0.7552)를 보여 줍니다. 기동 시 DB 상표명 중 관념이 있는 이름을 임베딩해 캐시하며 `MARKLENS_X3_ENABLED=0`이면 이 엔드포인트만 503입니다.
 
 ### 하지 않는 것
 
@@ -764,7 +766,7 @@ fallback + caveat)이고 환경변수는 `.env` 의 `MARKLENS_OCR_ENABLED`(기�
 | `GET /images/{key}` | 인덱스에 포함된 결과 이미지만 제공. `MARKLENS_PUBLIC_RESULT_IMAGES=true`(로컬 기본)일 때만 등록 | 120/minute (`MARKLENS_IMAGES_RATELIMIT`) |
 | `GET /docs` | Swagger UI | 없음 |
 
-production compose의 gateway는 여기에 사용자별 검색 5회/분·명칭 확인 2회/분 제한을 더합니다([공개 배포 준비](#공개-배포-준비)).
+production compose의 gateway는 여기에 사용자별 검색 5회/분·명칭 확인 2회/분·발음 유사 6회/분·관념 유사 6회/분·상품 검색 60회/분 제한을 더합니다([공개 배포 준비](#공개-배포-준비)).
 
 이미지 질의의 시각 판정은 `overall.visual_status`(4상태)입니다.
 
@@ -775,8 +777,8 @@ production compose의 gateway는 여기에 사용자별 검색 5회/분·명칭 
 
 `NO_CLOSE_MATCH`는 안전 판정이 아닙니다.
 상표명 확인·발음·관념·상품 검색과 오류 계약은 [API 계약 v1](docs/MarkLens_API계약_v1.md)에(이미지 검색 절은 기록용), 세 입력 통합 검색은
-[API 계약 v2](docs/MarkLens_API계약_v2.md)에 있습니다. v1 문서의 `GET /name-check` 호환 경로 서술은 낡았습니다 — 해당 라우트는 현재
-코드에 없습니다.
+[API 계약 v2](docs/MarkLens_API계약_v2.md)에 있습니다. 예전 `GET /name-check` 호환 경로는 2026-08에 제거돼 현재 코드에
+없습니다.
 
 ### 화면
 
@@ -946,7 +948,7 @@ dev bypass 한 줄만 있으면 됩니다.
 | `KIPRIS_ACCESS_KEY` | `.env` | 상표명 확인(`/name-check`)과 데이터 수집. 월 1,000회 한도, 각자 발급 |
 | `DATABASE_URL` | `.env` | PostgreSQL db 모드. 비우면 JSON file 모드 |
 | `MARKLENS_TURNSTILE_DEV_BYPASS=1` | `frontend/.env.local` | 실제 Turnstile 키 없이 로컬 UI를 쓸 때. production에서는 무시됨 |
-| `MARKLENS_X3_ENABLED` | `.env` | 관념 유사도(`/semantic-search`)를 끌 때 `0`. 기본 `1`(기동 시 임베딩 캐시). 하한은 `MARKLENS_X3_MIN_SCORE`(0.55), 한도 `MARKLENS_X3_RATELIMIT`(30/minute) |
+| `MARKLENS_X3_ENABLED` | `.env` | 관념 유사도(`/semantic-search`)를 끌 때 `0`. 기본 `1`(기동 시 임베딩 캐시). 하한은 `MARKLENS_X3_MIN_SCORE`(기본 labse 0.7552, `minilm` 으로 되돌리면 0.55), 한도 `MARKLENS_X3_RATELIMIT`(30/minute) |
 | `KIPRIS_TRIAL_ACCESS_KEY` 등 `KIPRIS_TRIAL_*` | `.env`(`.env.example` 참고) | 심결례 수집. 출원속보 키·예산과 분리(월 950·일 300 기본, 카운터 `ml/data/trials/quota.json`) — [정답 데이터](#정답-데이터)·[API 한도](#api-한도) |
 
 전체 목록과 설명은 `.env.example`(백엔드)과 `frontend/.env.example`(프런트)에
@@ -1256,7 +1258,7 @@ KIPRIS Plus 는 월 1,000회 한도입니다(키는 각자 발급). 실호출 �
 
 - 외부 노출: Nginx gateway와 Next.js만
 - 내부 전용: FastAPI와 PostgreSQL
-- 검색 5회/분, 명칭 확인 2회/분의 gateway 사용자별 제한
+- 검색 5회/분, 명칭 확인 2회/분, 발음 유사 6회/분, 관념 유사 6회/분, 상품 검색 60회/분의 gateway 사용자별 제한
 - Turnstile 서버 검증과 서버 전용 FastAPI 키
 - production의 PostgreSQL·32자 이상 API 키·artifact manifest 필수화
 - KIPRIS 재배포 권리 확인 전 결과 이미지 공개 비활성
@@ -1347,6 +1349,7 @@ DB 모드는 1,469건 세대를 `migrate_json_to_db --prune` 으로 먼저 적�
 
 ## 문서 목록
 
+- [최종보고서(PDF, 공개본)](docs/MarkLens_최종보고서.pdf)
 - [전체 문서 색인](docs/README.md)
 - [X1 호칭 유사도 설계](docs/MarkLens_X1_호칭유사도_설계.md)
 - [X2 외관 벤치마크 설계](docs/MarkLens_X2_외관_설계.md)

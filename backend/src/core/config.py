@@ -80,7 +80,8 @@ RULES_CHOICES: tuple[str, ...] = ("v1.4.16", "v1.4.14", "v1.4.13", "v1.4.12", "v
 # 이미지 정적 파일 서빙  (env 무관 순수 상수 — 현행 유지)
 # ====================================================================
 
-# 검색 결과의 이미지를 노출할 URL prefix. main.py 에서 StaticFiles로 마운트.
+# 검색 결과의 이미지를 노출할 URL prefix. main.py 는 디렉터리를 마운트하지 않고 이 prefix
+# 아래 라우트 하나로 현재 인덱스에 있는 키만 내준다(PUBLIC_RESULT_IMAGES 활성 시).
 # 이 prefix 뒤에 "출원번호.png"가 붙어 클라이언트가 접근.
 IMAGES_URL_PREFIX: str = "/images"
 
@@ -266,8 +267,9 @@ class Settings(BaseSettings):
     # 어긋나도 기동은 되고(경고 로그 + 해당 항목 제외) 검색 응답의 presets 만 빈다.
     goods_presets_path: str = Field(default="", validation_alias="MARKLENS_GOODS_PRESETS_PATH")
 
-    # 정적 X-API-Key. 설정 시에만 /search/v2·/name-check 에서 헤더 일치를 검증(불일치 401).
-    # 미설정("")이면 완전 비활성 — 로컬 개발은 무인증 개방. (core/auth.py 참조)
+    # 정적 X-API-Key. 설정 시에만 /health 를 뺀 모든 라우터(/search/v2·/name-check·
+    # /phonetic-search·/semantic-search·/goods/*)와 활성 시 /images 에서 헤더 일치를 검증
+    # (불일치 401). 미설정("")이면 완전 비활성 — 로컬 개발은 무인증 개방. (core/auth.py 참조)
     api_key: str = Field(default="", validation_alias="MARKLENS_API_KEY")
 
     # DB 접속 문자열. 설정 시 db 모드(상표 메타를 PostgreSQL 에서 조회),

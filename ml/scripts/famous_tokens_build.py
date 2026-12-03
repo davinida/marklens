@@ -140,7 +140,8 @@ def build_payload(registry: fc.Registry | None = None, dist: dx.Distinctiveness 
                     "(ml/scripts/famous_tokens_build.py, 식별력 설계 §10). 낱말마다 브랜드·원래 "
                     "표기·넣은 까닭, 브랜드마다 2절 규칙(유명 낱말이 판정 업종에서 보통명칭·기술적 "
                     "표장이고 브랜드 업종과 겹치지 않으면 유명 예외를 쓰지 않음)의 업종."),
-        "source": {name: {"path": str(Path(path).relative_to(REPO_ROOT)), "sha256": _sha(path)}
+        "source": {name: {"path": Path(path).relative_to(REPO_ROOT).as_posix(),
+                          "sha256": _sha(path)}
                    for name, path in INPUTS.items()},
         "goods_floor": floor,
         "rule": {"유명_예외를_쓰지_않는_사유": list(dx.FAMOUS_DESCRIPTIVE_REASONS),
@@ -184,6 +185,9 @@ def report(payload: dict) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # 표준 출력의 인코딩(Windows 파이프면 cp949)에 없는 글자(—)가 있어도 죽지 않게
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="backslashreplace")
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     parser.add_argument("command", choices=("build", "check", "report"))
     parser.add_argument("--out", type=Path, default=OUT)
