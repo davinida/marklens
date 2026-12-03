@@ -8,7 +8,7 @@
 #   .\scripts\dev-start.ps1 -Force       # 포트 점유 프로세스를 종료하고 진행
 #   .\scripts\dev-start.ps1 -NoBrowser   # 브라우저 자동 열기 생략
 #
-# 규칙(README §6-6): 백엔드는 반드시 저장소 루트에서 ml\venv 파이썬으로 실행.
+# 규칙(README '실행과 검증 › 백엔드' 절): 백엔드는 반드시 저장소 루트에서 ml\venv 파이썬으로 실행.
 # 종료는 .\scripts\dev-stop.ps1
 
 param(
@@ -20,6 +20,9 @@ param(
 $ErrorActionPreference = "Stop"
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 $PidFile  = Join-Path $PSScriptRoot ".dev-pids.json"
+# 개발 서버로 볼 수 있는 프로세스 이름(dev-stop.ps1 과 같은 기준). -Force 도 이 밖의
+# 프로세스는 종료하지 않는다.
+$DevProcPattern = "^(python|node|cmd|npm)"
 
 function Get-PortPids([int]$Port) {
     try {
@@ -32,12 +35,30 @@ function Get-PortPids([int]$Port) {
 foreach ($port in 8000, 3000) {
     $occupied = Get-PortPids $port
     if ($occupied.Count -gt 0) {
+        # -Force 라도 Docker Desktop·다른 프로젝트 서버처럼 개발 서버가 아닌 프로세스가
+        # 포트를 쥐고 있으면 트리째 죽이지 않고, 알린 뒤 포트 점유 오류로 끝낸다.
+        $foreign = @()
         if ($Force) {
+            foreach ($p in $occupied) {
+                $proc = Get-Process -Id $p -ErrorAction SilentlyContinue
+                if ($null -ne $proc -and $proc.ProcessName -notmatch $DevProcPattern) {
+                    $foreign += "$($proc.ProcessName) (PID $p)"
+                }
+            }
+        }
+        if ($Force -and $foreign.Count -eq 0) {
             foreach ($p in $occupied) { taskkill /PID $p /T /F 2>$null | Out-Null }
             Write-Host "[dev-start] 포트 $port 점유 프로세스 종료 (PID: $($occupied -join ', '))"
         } else {
+            if ($foreign.Count -gt 0) {
+                Write-Host "[dev-start] 포트 $port 점유 프로세스 $($foreign -join ', ') 는 python/node 가 아니라 종료하지 않습니다."
+            }
             Write-Host "[dev-start] 포트 $port 가 이미 사용 중입니다 (PID: $($occupied -join ', '))."
-            Write-Host "            .\scripts\dev-stop.ps1 로 정리하거나 -Force 를 사용하세요."
+            if ($foreign.Count -gt 0) {
+                Write-Host "            해당 프로그램을 직접 종료하거나 포트를 비운 뒤 다시 실행하세요."
+            } else {
+                Write-Host "            .\scripts\dev-stop.ps1 로 정리하거나 -Force 를 사용하세요."
+            }
             exit 1
         }
     }
@@ -46,7 +67,7 @@ foreach ($port in 8000, 3000) {
 # ---- 2) 백엔드 기동 (저장소 루트에서, ml venv 공유) ----
 $Python = Join-Path $RepoRoot "ml\venv\Scripts\python.exe"
 if (-not (Test-Path $Python)) {
-    Write-Host "[오류] ml\venv 가 없습니다. README §6-4 대로 가상환경을 먼저 만드세요."
+    Write-Host "[오류] ml\venv 가 없습니다. README '실행과 검증 › Python 환경' 절 대로 가상환경을 먼저 만드세요."
     exit 1
 }
 Write-Host "[dev-start] 백엔드 기동 중... (uvicorn backend.src.main:app --reload)"
@@ -60,7 +81,7 @@ $ready = $false
 while ((Get-Date) -lt $deadline) {
     if ($backend.HasExited) {
         Write-Host "[오류] 백엔드 프로세스가 기동 중 종료됐습니다 — 백엔드 창의 로그를 확인하세요."
-        Write-Host "       (자주 겪는 원인: 인덱스 미빌드, 메모리 부족 OSError 1455 — README §6-6)"
+        Write-Host "       (자주 겪는 원인: 인덱스 미빌드, 메모리 부족 OSError 1455 — README '실행과 검증 › 사전 준비' 절)"
         exit 1
     }
     try {
@@ -78,9 +99,9 @@ Write-Host "[dev-start] 백엔드 준비 완료 (index=$($health.index_size)건,
 # ---- 4) 프론트 기동 ----
 $FrontendDir = Join-Path $RepoRoot "frontend"
 if (-not (Test-Path (Join-Path $FrontendDir "node_modules"))) {
-    Write-Host "[dev-start] frontend\node_modules 없음 — npm install 실행 (최초 1회)..."
+    Write-Host "[dev-start] frontend\node_modules 없음 — npm ci 실행 (최초 1회)..."
     Push-Location $FrontendDir
-    npm install
+    npm ci
     Pop-Location
 }
 Write-Host "[dev-start] 프론트 기동 중... (npm run dev)"
