@@ -1,6 +1,8 @@
 """KIPRIS 클라이언트 단위 테스트 — 전부 네트워크 없이 동작한다."""
 
 import json
+import threading
+from datetime import datetime, timedelta, timezone
 from io import BytesIO
 
 import httpx
@@ -360,6 +362,21 @@ def test_rate_limiter_corrupt_counter_fails_closed(tmp_path):
         limiter.acquire()
 
 
+@pytest.mark.parametrize("payload", ["[]", '"2026-12"', "950", "true", "null"])
+def test_rate_limiter_non_object_counter_fails_closed(tmp_path, payload):
+    """JSON 이지만 객체가 아닌 카운터 파일은 빈 카운터로 보지 않고 호출을 막는다.
+
+    예산이 0 부터 다시 열리지 않도록 KiprisConfigError 를 내고, 파일도 덮어쓰지 않는다.
+    """
+    counter = tmp_path / "counter.json"
+    counter.write_text(payload, encoding="utf-8")
+    limiter = RateLimiter(counter_path=counter, min_interval=0)
+
+    with pytest.raises(kc.KiprisConfigError, match="형식이 올바르지 않습니다"):
+        limiter.acquire()
+    assert counter.read_text(encoding="utf-8") == payload
+
+
 def test_rate_limiter_write_failure_is_configuration_error(tmp_path, monkeypatch):
     counter = tmp_path / "counter.json"
     limiter = RateLimiter(counter_path=counter, min_interval=0)
@@ -653,3 +670,137 @@ def test_rate_limiter_daily_budget_disabled_when_nonpositive(tmp_path):
     for _ in range(5):
         lim.acquire()
     assert lim.used_today() == 5
+
+
+# --------------------------------------------------------------------
+# 호출 카운터 — 인스턴스 여럿의 동시 호출, 달·날 바뀜, 오래된 일 키 정리 경계
+# --------------------------------------------------------------------
+
+
+@pytest.fixture
+def frozen_utc(monkeypatch):
+    """카운터가 읽는 시각(kc.datetime.now)을 고정한다. 돌려준 함수로 시각을 옮긴다.
+
+    월 키·일 키(_month_key·_day_key)와 오래된 일 키 정리(_prune_stale_day_keys)가 모두
+    이 시계를 읽으므로, 한곳을 고정해야 세 값이 같은 시각을 기준으로 맞물린다.
+    """
+    current = {}
+
+    class FrozenDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return current["now"] if tz is None else current["now"].astimezone(tz)
+
+    def set_now(*fields: int) -> None:
+        current["now"] = datetime(*fields, tzinfo=timezone.utc)
+
+    monkeypatch.setattr(kc, "datetime", FrozenDatetime)
+    return set_now
+
+
+def test_rate_limiter_counts_concurrent_calls_across_instances(tmp_path, frozen_utc):
+    """같은 카운터 파일을 쓰는 인스턴스 둘 × 스레드 넷 × 호출 열 번을 하나도 빠뜨리지 않고 센다.
+
+    인스턴스마다 스레드 잠금이 따로라, 읽고-올리고-쓰는 사이를 인스턴스끼리 지키는 것은 파일
+    잠금뿐이다(API 서버와 수집 스크립트가 같은 파일을 쓰는 상황).
+    """
+    frozen_utc(2026, 12, 3, 12, 0)
+    counter = tmp_path / "count.json"
+    instances, threads_per_instance, calls_per_thread = 2, 4, 10
+    total = instances * threads_per_instance * calls_per_thread
+    limiters = [
+        RateLimiter(
+            counter_path=counter,
+            monthly_budget=total * 10,
+            min_interval=0,
+            daily_budget=total * 10,
+        )
+        for _ in range(instances)
+    ]
+    start = threading.Barrier(instances * threads_per_instance, timeout=30)
+    errors: list[Exception] = []
+
+    def worker(limiter: RateLimiter) -> None:
+        try:
+            start.wait()
+            for _ in range(calls_per_thread):
+                limiter.acquire()
+        except Exception as exc:  # 스레드 안의 예외는 아래에서 단언한다
+            errors.append(exc)
+
+    threads = [
+        threading.Thread(target=worker, args=(limiter,))
+        for limiter in limiters
+        for _ in range(threads_per_instance)
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=60)
+
+    assert not any(thread.is_alive() for thread in threads), "acquire() 가 60초 안에 끝나지 않음"
+    assert errors == []
+    counts = json.loads(counter.read_text(encoding="utf-8"))
+    assert counts == {"2026-12": total, "2026-12-03": total}
+
+
+def test_rate_limiter_month_change_starts_new_month_from_zero(tmp_path, frozen_utc):
+    """달이 바뀌면 새 달 키가 0 에서 시작해 다 쓴 월 예산이 다시 열리고, 지난달 키는 남는다."""
+    counter = tmp_path / "count.json"
+    lim = RateLimiter(counter_path=counter, monthly_budget=2, min_interval=0, daily_budget=100)
+
+    frozen_utc(2026, 11, 30, 23, 59, 59)
+    lim.acquire()
+    lim.acquire()
+    with pytest.raises(CallBudgetExceeded, match="이번 달"):
+        lim.acquire()
+
+    frozen_utc(2026, 12, 1, 0, 0, 0)
+    assert lim.used_this_month() == 0
+    lim.acquire()
+    assert lim.used_this_month() == 1
+    counts = json.loads(counter.read_text(encoding="utf-8"))
+    assert counts == {"2026-11": 2, "2026-11-30": 2, "2026-12": 1, "2026-12-01": 1}
+
+
+def test_rate_limiter_day_change_reopens_daily_budget(tmp_path, frozen_utc):
+    """날이 바뀌면 다 쓴 일 예산이 다시 열린다. 월 키는 날을 넘어 쌓이고 어제 키는 남는다."""
+    counter = tmp_path / "count.json"
+    lim = RateLimiter(counter_path=counter, monthly_budget=100, min_interval=0, daily_budget=2)
+
+    frozen_utc(2026, 12, 2, 23, 59, 59)
+    lim.acquire()
+    lim.acquire()
+    with pytest.raises(CallBudgetExceeded, match="오늘"):
+        lim.acquire()
+
+    frozen_utc(2026, 12, 3, 0, 0, 0)
+    assert lim.used_today() == 0
+    lim.acquire()
+    lim.acquire()
+    with pytest.raises(CallBudgetExceeded, match="오늘"):
+        lim.acquire()
+    counts = json.loads(counter.read_text(encoding="utf-8"))
+    assert counts == {"2026-12": 4, "2026-12-02": 2, "2026-12-03": 2}
+
+
+def test_rate_limiter_prunes_day_keys_only_past_retention(tmp_path, frozen_utc):
+    """보존 기간(_DAY_KEY_RETENTION_DAYS)만큼 지난 날의 일 키는 남고, 하루 더 지난 키부터 지운다."""
+    now = (2026, 12, 3, 12, 0)
+    frozen_utc(*now)
+    cutoff = datetime(*now, tzinfo=timezone.utc) - timedelta(
+        days=RateLimiter._DAY_KEY_RETENTION_DAYS
+    )
+    kept_day = cutoff.strftime("%Y-%m-%d")  # 35일 전 = 2026-10-29
+    pruned_day = (cutoff - timedelta(days=1)).strftime("%Y-%m-%d")  # 36일 전 = 2026-10-28
+    counter = tmp_path / "count.json"
+    counter.write_text(
+        json.dumps({"2026-10": 5, kept_day: 3, pruned_day: 2}), encoding="utf-8"
+    )
+
+    RateLimiter(
+        counter_path=counter, monthly_budget=100, min_interval=0, daily_budget=10
+    ).acquire()
+
+    counts = json.loads(counter.read_text(encoding="utf-8"))
+    assert counts == {"2026-10": 5, kept_day: 3, "2026-12": 1, "2026-12-03": 1}
