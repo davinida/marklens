@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import ReactCrop, { type Crop, type PixelCrop } from "react-image-crop";
+import ReactCrop, { convertToPixelCrop, type Crop, type PixelCrop } from "react-image-crop";
 import "react-image-crop/dist/ReactCrop.css";
 import { cropImageFile, fullImageCrop } from "@/lib/crop";
 
@@ -50,6 +50,15 @@ export default function ImageCropDialog({
       setError(reason instanceof Error ? reason.message : "이미지를 편집할 수 없어요.");
       setBusy(false);
     }
+  };
+
+  // 화면의 틀은 퍼센트 선택(crop)으로 그리므로 누를 때의 표시 크기로 픽셀로 바꿔 자른다 — 배율(lib/crop.ts)도
+  // 그때의 표시 크기로 계산하므로, 창 크기가 바뀌거나 화면을 돌린 뒤에도 보이는 틀과 같은 영역이 잘린다.
+  // completed 는 선택이 있어 버튼을 켤 수 있는지만 알린다.
+  const applySelection = () => {
+    const image = imageRef.current;
+    if (!completed || !image) return;
+    finish(convertToPixelCrop(crop, image.width, image.height));
   };
 
   return (
@@ -132,7 +141,7 @@ export default function ImageCropDialog({
         </button>
         <button
           type="button"
-          onClick={() => completed && finish(completed)}
+          onClick={applySelection}
           disabled={busy || !completed}
           className="press rounded-md bg-blue-dark px-4 py-2.5 text-[14px] font-bold text-white disabled:bg-disabled"
         >
