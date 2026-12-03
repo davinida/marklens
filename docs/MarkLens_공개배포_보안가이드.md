@@ -1,6 +1,6 @@
 # MarkLens 공개 배포·보안 가이드
 
-기준일: 2026-08-14
+기준일: 2026-08-14 (견고성 점검 P2 반영 2026-12-01 — Nginx gateway 필수 게이트·중계 출처 확인·CSP nonce·이미지 중계 400과 `private` 캐시·운영 API 문서 끔)
 
 이 문서는 **배포 준비 템플릿**의 운영 계약입니다. 현재 작업에서는 실제 클라우드,
 도메인, TLS 인증서 또는 외부 계정을 만들지 않습니다.
@@ -105,7 +105,7 @@ docker compose --env-file .env.production `
 
 docker compose --env-file .env.production `
   -f compose.production.yml run --rm backend `
-  python -m backend.scripts.migrate_json_to_db
+  python -m backend.scripts.migrate_json_to_db --prune
 
 docker compose --env-file .env.production `
   -f compose.production.yml up -d
