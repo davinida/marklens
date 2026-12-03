@@ -36,6 +36,9 @@ class RequestIdMiddleware:
         incoming = (Headers(scope=scope).get(REQUEST_ID_HEADER) or "").strip()
         rid = incoming if SAFE_REQUEST_ID.fullmatch(incoming) else uuid.uuid4().hex[:8]
         token = request_id_var.set(rid)
+        # 요청 상태에도 같은 ID 를 남긴다 — 전역 500 처리기(main.py)는 이 미들웨어 바깥에서 돌아
+        # 컨텍스트가 이미 되돌려진 뒤라, 여기서 읽어 로그와 응답 헤더에 같은 ID 를 쓴다.
+        scope.setdefault("state", {})["request_id"] = rid
 
         async def send_with_header(message):
             if message["type"] == "http.response.start":
