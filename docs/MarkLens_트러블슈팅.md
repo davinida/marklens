@@ -18,6 +18,7 @@
 | [TS-05](#ts-05) | dry-run이 월 쿼터를 태우면서 응답 원본은 버림 | 중간 | 정현수 | 2026-07-09 |
 | [TS-06](#ts-06) | 검색 응답에 유사군이 없어 X4 축·통합모델 학습 차단 | 높음 | 정현수 | 2026-07-10 |
 | [TS-07](#ts-07) | 백엔드 서버가 CLIP 로드 중 로그 없이 간헐 사망 | 중간 | 정현수 | 2026-07-09 |
+| [TS-08](#ts-08) | 라우트를 지운 변경을 받은 뒤 `npm run typecheck`가 `.next` 생성 파일의 TS2307로 실패 | 낮음 | 정현수 | 2026-12-03 |
 
 ---
 
@@ -116,6 +117,17 @@
 - **조치/우회**: 무거운 프로세스(IDE Java LS, gradle 데몬, 다른 dev 서버) 정리 후 기동. 근본 해결은 **페이지파일 증설**(E: 드라이브에 16–24GB 추가) — 사용자 결정 대기.
 - **검증**: 메모리 확보 후 동일 명령으로 부팅 성공, `/health` 200 (index 100 / DB 100).
 - **교훈**: "로그 없이 죽는" 크래시는 파이썬 안이 아니라 **OS 자원(커밋 메모리)** 부터 의심하라. 그리고 아침에 되던 게 저녁에 안 되면 코드가 아니라 **환경의 변화**(동시 실행 프로세스)를 먼저 보라. 이 머신에서 `test_api_contract.py`(CLIP 로드)는 메모리 여유 확인 후 실행할 것.
+
+<a id="ts-08"></a>
+## TS-08. 라우트를 지운 변경을 받은 뒤 `npm run typecheck`가 `.next` 생성 파일의 TS2307로 실패
+
+- **날짜/해결자**: 2026-12-03 / 정현수 · **심각도**: 낮음 (로컬 타입 검사만 실패, 코드·CI 무관)
+- **증상**: `frontend/app/api/search/route.ts`를 지운 변경(2026-11-21, 이미지 검색 v1 제거)을 받은 뒤 Windows에서 `npm run typecheck`가 `.next/types/validator.ts`·`.next/dev/types/validator.ts`의 `TS2307: Cannot find module '…/app/api/search/route.js'`로 실패.
+- **원인 규명**: `frontend/tsconfig.json`의 `include`가 `.next/types/**/*.ts`와 `.next/dev/types/**/*.ts`를 포함한다. 이 두 곳의 `validator.ts`는 예전 빌드에서 생성된 파일이라 지워진 라우트를 그대로 가리키고 있었다 — 저장소 코드 쪽 문제가 아님.
+- **조치**: `frontend/.next/types`와 `frontend/.next/dev/types`(또는 `frontend/.next` 전체)를 지우고 `npm run typecheck`를 다시 실행.
+- **검증**: 생성 파일을 지운 뒤 같은 명령이 통과.
+- **재발 방지**: 없음 — `.next/`는 `.gitignore` 대상인 로컬 생성물이라 저장소에서 막을 수 없다. CI는 `npm ci` 직후 빌드 산출물이 없는 상태에서 `typecheck`를 돌려(`.github/workflows/ci.yml`) 걸리지 않는다.
+- **교훈**: `tsconfig.json`이 생성 폴더를 `include`하면 오래된 생성 파일도 타입 검사 대상이 된다. 라우트를 지우거나 옮긴 변경을 받은 뒤 `.next/` 아래에서 TS2307이 나면 코드보다 생성 파일을 먼저 의심하라.
 
 ---
 

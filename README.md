@@ -105,7 +105,7 @@ MARKLENS_GOODS_RATELIMIT=600/minute bash scripts/dev-start.sh
 - 검색 입력은 `POST /search/v2`(API 계약 v2)의 세 입력(이미지·상표명·지정상품 유사군 중 하나 이상)입니다 — API·BFF·zod·gateway(PR #69)·결과 화면 v2(PR #72)·E2E v2 까지 연결됐습니다(2026-10-27). 이미지 1개만 받던 v1 `POST /search` 는 2026-11-21 제거했습니다.
 - 상표명 확인(`/name-check`)은 검색과 분리된 별도 기능이며 검색 점수에 영향을 주지 않습니다.
 - X1은 `POST /phonetic-search`로 최소 연결되어 상표명 확인 패널에 발음 유사 후보를 보여 줍니다. 검색 위험도에는 v2 엔진의 `x1` 축으로 들어갑니다.
-- X3는 같은 방식으로 `POST /semantic-search`에 연결되어 같은 패널에 관념 유사 후보(최대 5건, 하한 0.55)를 보여 줍니다. 기동 시 DB 상표명 중 관념이 있는 이름을 임베딩해 캐시하며 `MARKLENS_X3_ENABLED=0`이면 이 엔드포인트만 503입니다.
+- X3는 같은 방식으로 `POST /semantic-search`에 연결되어 같은 패널에 관념 유사 후보(최대 5건, 하한 0.7552)를 보여 줍니다. 기동 시 DB 상표명 중 관념이 있는 이름을 임베딩해 캐시하며 `MARKLENS_X3_ENABLED=0`이면 이 엔드포인트만 503입니다.
 
 ### 하지 않는 것
 
@@ -775,8 +775,8 @@ production compose의 gateway는 여기에 사용자별 검색 5회/분·명칭 
 
 `NO_CLOSE_MATCH`는 안전 판정이 아닙니다.
 상표명 확인·발음·관념·상품 검색과 오류 계약은 [API 계약 v1](docs/MarkLens_API계약_v1.md)에(이미지 검색 절은 기록용), 세 입력 통합 검색은
-[API 계약 v2](docs/MarkLens_API계약_v2.md)에 있습니다. v1 문서의 `GET /name-check` 호환 경로 서술은 낡았습니다 — 해당 라우트는 현재
-코드에 없습니다.
+[API 계약 v2](docs/MarkLens_API계약_v2.md)에 있습니다. 예전 `GET /name-check` 호환 경로는 2026-08에 제거돼 현재 코드에
+없습니다.
 
 ### 화면
 
@@ -946,7 +946,7 @@ dev bypass 한 줄만 있으면 됩니다.
 | `KIPRIS_ACCESS_KEY` | `.env` | 상표명 확인(`/name-check`)과 데이터 수집. 월 1,000회 한도, 각자 발급 |
 | `DATABASE_URL` | `.env` | PostgreSQL db 모드. 비우면 JSON file 모드 |
 | `MARKLENS_TURNSTILE_DEV_BYPASS=1` | `frontend/.env.local` | 실제 Turnstile 키 없이 로컬 UI를 쓸 때. production에서는 무시됨 |
-| `MARKLENS_X3_ENABLED` | `.env` | 관념 유사도(`/semantic-search`)를 끌 때 `0`. 기본 `1`(기동 시 임베딩 캐시). 하한은 `MARKLENS_X3_MIN_SCORE`(0.55), 한도 `MARKLENS_X3_RATELIMIT`(30/minute) |
+| `MARKLENS_X3_ENABLED` | `.env` | 관념 유사도(`/semantic-search`)를 끌 때 `0`. 기본 `1`(기동 시 임베딩 캐시). 하한은 `MARKLENS_X3_MIN_SCORE`(기본 labse 0.7552, `minilm` 으로 되돌리면 0.55), 한도 `MARKLENS_X3_RATELIMIT`(30/minute) |
 | `KIPRIS_TRIAL_ACCESS_KEY` 등 `KIPRIS_TRIAL_*` | `.env`(`.env.example` 참고) | 심결례 수집. 출원속보 키·예산과 분리(월 950·일 300 기본, 카운터 `ml/data/trials/quota.json`) — [정답 데이터](#정답-데이터)·[API 한도](#api-한도) |
 
 전체 목록과 설명은 `.env.example`(백엔드)과 `frontend/.env.example`(프런트)에
