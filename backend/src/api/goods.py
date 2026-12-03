@@ -3,7 +3,9 @@
 /phonetic-search 와 같은 인증(X-API-Key)·IP 한도·요청 ID·로깅 패턴을 따른다. KIPRIS·CPU 모델과
 무관한 로컬 메모리 조회(수 ms)라 워커 스레드 오프로드 없이 동기 함수로 둔다(FastAPI 가 스레드풀에서
 실행). 변환표가 없으면 503 + 이유(core/goods.py state.error) — /name-check 가 KIPRIS 키 없이
-503 을 내는 것과 같은 방식. 검색어 원문은 로그에 남기지 않는다(건수·시간만).
+503 을 내는 것과 같은 방식. 앱 로그(goods-search 한 줄)에는 검색어 원문을 남기지 않는다(건수·
+시간만). 다만 core/logging_conf.py 가 uvicorn.access 를 MARKLENS_LOG_LEVEL(기본 INFO)로 켜 두어
+접근 로그에는 `GET /goods/search?q=…` 요청 줄이 퍼센트 인코딩된 검색어와 함께 남는다.
 """
 
 import logging
