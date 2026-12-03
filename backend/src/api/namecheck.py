@@ -240,7 +240,7 @@ def _build_candidates(
 
 
 def _run_name_check(name: str) -> NameCheckResponse:
-    """POST/GET 공통 상표명 확인 로직."""
+    """POST /name-check 의 상표명 확인 로직(name_check_post 가 부른다)."""
     # 보이지 않는 서식 문자(Cf) 제거·NFC·trim — 통합 검색·엔진과 같은 정리(견고성 점검 R-P1-6).
     query = multi_search.clean_input_name(name)
     if not query:

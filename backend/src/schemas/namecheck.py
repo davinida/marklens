@@ -1,4 +1,4 @@
-"""POST /name-check 및 deprecated GET 호환용 Pydantic 모델."""
+"""POST /name-check 요청·응답 Pydantic 모델."""
 
 from datetime import datetime
 from typing import Optional
