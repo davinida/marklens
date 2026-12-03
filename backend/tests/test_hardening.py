@@ -78,6 +78,18 @@ def test_api_key_correct_header_accepted(monkeypatch):
     assert resp.json() == {"ok": True}
 
 
+def test_api_key_non_ascii_header_rejected_not_500(monkeypatch):
+    """키 설정 + 비ASCII 바이트 헤더 → 500 이 아니라 401. 맞는 키·틀린 ASCII 키 판정은 그대로."""
+    monkeypatch.setattr(config, "API_KEY", "secret-demo-key")
+    client = TestClient(_build_auth_app(), raise_server_exceptions=False)
+
+    resp = client.get("/protected", headers={"X-API-Key": "é".encode("utf-8")})
+    assert resp.status_code == 401
+    assert "X-API-Key" in resp.json()["detail"]
+    assert client.get("/protected", headers={"X-API-Key": "secret-demo-key"}).status_code == 200
+    assert client.get("/protected", headers={"X-API-Key": "wrong"}).status_code == 401
+
+
 def test_health_never_requires_key(monkeypatch):
     """키를 설정해도 /health(의존성 미주입)는 무인증으로 통과 — 폴링 보장."""
     monkeypatch.setattr(config, "API_KEY", "secret-demo-key")

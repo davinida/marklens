@@ -51,7 +51,11 @@ from .core import (  # noqa: E402
 )
 from .core.auth import require_api_key  # noqa: E402
 from .core.ratelimit import limiter, rate_limit_exceeded_handler  # noqa: E402
-from .core.request_id import RequestIdMiddleware  # noqa: E402
+from .core.request_id import (  # noqa: E402
+    REQUEST_ID_HEADER,
+    RequestIdMiddleware,
+    request_id_var,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -206,12 +210,21 @@ async def http_exception_korean_handler(request: Request, exc: StarletteHTTPExce
 # === 전역 예외 핸들러 ===
 # 엔드포인트별 HTTPException 은 그대로 두고, 어디서도 처리되지 않은 예외만
 # 여기서 받아 (1) 요청 ID와 함께 traceback 로그 (2) 스택 미노출 JSON 500 반환.
+# 이 처리기는 가장 바깥 ServerErrorMiddleware 에서 RequestIdMiddleware 가 끝난 뒤에 돈다. 요청 ID 는
+# 미들웨어가 요청 상태에 남긴 값을 읽어 로그 한 줄 동안만 컨텍스트에 되살리고 응답 헤더에도 단다.
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request: Request, exc: Exception):
-    logger.exception("처리되지 않은 예외: %s %s", request.method, request.url.path)
+    rid = getattr(request.state, "request_id", None)
+    token = request_id_var.set(rid) if rid else None
+    try:
+        logger.exception("처리되지 않은 예외: %s %s", request.method, request.url.path)
+    finally:
+        if token is not None:
+            request_id_var.reset(token)
     return JSONResponse(
         status_code=500,
         content={"detail": "서버 내부 오류가 발생했어요. 로그의 요청 ID로 문의하세요."},
+        headers={REQUEST_ID_HEADER: rid} if rid else None,
     )
 
 
