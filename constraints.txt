@@ -38,7 +38,7 @@ psycopg-pool==3.3.3
 cachetools==8.0.4
 slowapi==0.1.10
 
-pytest==9.1.1
+pytest==9.2.0
 httpx2==2.13.0
 setuptools==84.1.0
 locust==2.46.3
