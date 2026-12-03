@@ -68,8 +68,8 @@ echo "[dev-start] 백엔드 준비 완료."
 # ---- 4) 프론트 기동 ----
 cd "$REPO_ROOT/frontend"
 if [ ! -d node_modules ]; then
-    echo "[dev-start] frontend/node_modules 없음 — npm install (최초 1회)..."
-    npm install
+    echo "[dev-start] frontend/node_modules 없음 — npm ci (최초 1회)..."
+    npm ci
 fi
 echo "[dev-start] 프론트 기동 중... (로그: scripts/frontend.log)"
 nohup npm run dev > "$SCRIPTS_DIR/frontend.log" 2>&1 &
