@@ -40,7 +40,7 @@ slowapi==0.1.10
 
 pytest==9.1.1
 httpx2==2.13.0
-setuptools==84.1.0
+setuptools==84.2.1
 locust==2.46.3
 ruff==0.16.3
 pip-audit==2.10.1
