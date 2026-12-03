@@ -25,7 +25,6 @@ KIPRIS 호출 0. ml/data(비공개 데이터 저장소)가 있어야 한다. 변
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import re
 import sys
@@ -58,7 +57,7 @@ OVERRIDES_PURPOSE = (
 
 
 def _sha256(path: Path) -> str:
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    return fr.file_sha256(path)
 
 
 def applicant_key_function(aliases_path: Path = DEFAULT_ALIASES):
@@ -435,6 +434,9 @@ def command_apply(args) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # 표준 출력의 인코딩(Windows 파이프면 cp949)에 없는 글자(—)가 있어도 죽지 않게
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="backslashreplace")
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("command", choices=("build", "check", "report", "review", "apply"))
     parser.add_argument("file", nargs="?", type=Path, help="apply: 고르기 도구가 내보낸 JSON")
