@@ -39,7 +39,7 @@ window에서만 실행합니다.
 8. TLS edge가 외부의 `X-MarkLens-Client-IP`를 제거하고 검증한 원격 IP로 다시
    설정하며, gateway에는 그 edge만 접속할 수 있도록 방화벽을 제한합니다.
 9. **Nginx gateway 필수**(2026-12-01, 견고성 점검 R-P2-2): 공개 주소는 반드시 Nginx gateway 를 거칩니다. 사용자별 한도
-   (검색 5/분·명칭 확인 2/분)는 gateway 에만 있습니다 — Next BFF 가 모든 사용자의 요청을 자기 주소로 백엔드에 보내므로
+   (검색 5/분·명칭 확인 2/분·발음 유사 6/분·관념 유사 6/분·상품 검색 60/분)는 gateway 에만 있습니다 — Next BFF 가 모든 사용자의 요청을 자기 주소로 백엔드에 보내므로
    백엔드의 한도(slowapi, IP 기준)는 사이트 전체가 같이 쓰는 상한일 뿐이고, 백엔드에 직접 붙으면 `X-Forwarded-For` 를
    꾸며 그 상한도 피할 수 있습니다. Next.js(3000)·FastAPI(8000)를 바깥에 직접 열지 않았는지, gateway 의 `limit_req`
    가 켜졌는지 확인합니다. Nginx 없이 띄우는 시연에서는 한도를 환경 변수로 올려 둡니다(README 빠른 실행).
@@ -122,7 +122,8 @@ Cloudflare, load balancer 또는 별도 ingress에서 TLS를 종료하고, gatew
 
 ## 요청 보호
 
-- Gateway: 검색 `5/minute` burst 2, 명칭 확인 `2/minute` burst 1, 신뢰 edge가
+- Gateway: 검색 `5/minute` burst 2, 명칭 확인 `2/minute` burst 1, 발음 유사·관념 유사 각
+  `6/minute` burst 3, 상품 검색 `60/minute` burst 30, 신뢰 edge가
   전달한 사용자 IP 기준. 초과 응답은 JSON `429`와 `Retry-After`
 - Gateway: 검색 본문 11 MiB, 명칭 본문 32 KiB, 연결·본문·upstream timeout
 - BFF: Turnstile server-side Siteverify, action `marklens`, hostname 일치

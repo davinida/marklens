@@ -18,8 +18,9 @@ export const dynamic = "force-dynamic";
  * Turnstile 을 요구하지 않는다. 근거: (1) 읽기 전용 로컬 메모리 조회라 KIPRIS 쿼터·CPU 모델을
  * 쓰지 않고 (2) 개인정보·질의 저장이 없으며 (3) 자동완성이라 키 입력마다 호출되므로 1회용
  * 토큰을 요구하면 쓸 수 없다. 같은 부류의 읽기 전용 GET(/api/images, /api/health)도 토큰
- * 없이 프록시한다. 남용 방지는 백엔드 IP 한도(MARKLENS_GOODS_RATELIMIT, 기본 60/minute)와
- * gateway 한도가 맡는다. 검색어가 GET 쿼리에 실리지만 상품명이라 /name-check 의 상표명처럼
+ * 없이 프록시한다. 남용 방지: 백엔드 한도(MARKLENS_GOODS_RATELIMIT)는 이 중계 뒤에서 모든
+ * 사용자가 한 IP 로 보여 사이트 전체 상한이고, 사용자별 한도는 gateway 의 goods_per_ip 존이
+ * 맡는다. 검색어가 GET 쿼리에 실리지만 상품명이라 /name-check 의 상표명처럼
  * 보호할 값이 아니다.
  */
 // q 는 nice_class 가 있을 때 생략(또는 공백) 가능 — 그 류의 항목을 이름순으로 나열(offset 으로 더 보기).
