@@ -764,7 +764,7 @@ fallback + caveat)이고 환경변수는 `.env` 의 `MARKLENS_OCR_ENABLED`(기�
 | `GET /images/{key}` | 인덱스에 포함된 결과 이미지만 제공. `MARKLENS_PUBLIC_RESULT_IMAGES=true`(로컬 기본)일 때만 등록 | 120/minute (`MARKLENS_IMAGES_RATELIMIT`) |
 | `GET /docs` | Swagger UI | 없음 |
 
-production compose의 gateway는 여기에 사용자별 검색 5회/분·명칭 확인 2회/분 제한을 더합니다([공개 배포 준비](#공개-배포-준비)).
+production compose의 gateway는 여기에 사용자별 검색 5회/분·명칭 확인 2회/분·발음 유사 6회/분·관념 유사 6회/분·상품 검색 60회/분 제한을 더합니다([공개 배포 준비](#공개-배포-준비)).
 
 이미지 질의의 시각 판정은 `overall.visual_status`(4상태)입니다.
 
@@ -1256,7 +1256,7 @@ KIPRIS Plus 는 월 1,000회 한도입니다(키는 각자 발급). 실호출 �
 
 - 외부 노출: Nginx gateway와 Next.js만
 - 내부 전용: FastAPI와 PostgreSQL
-- 검색 5회/분, 명칭 확인 2회/분의 gateway 사용자별 제한
+- 검색 5회/분, 명칭 확인 2회/분, 발음 유사 6회/분, 관념 유사 6회/분, 상품 검색 60회/분의 gateway 사용자별 제한
 - Turnstile 서버 검증과 서버 전용 FastAPI 키
 - production의 PostgreSQL·32자 이상 API 키·artifact manifest 필수화
 - KIPRIS 재배포 권리 확인 전 결과 이미지 공개 비활성
