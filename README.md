@@ -1,5 +1,9 @@
 # MarkLens
 
+<p align="center">
+  <img src="docs/assets/intro.svg" alt="MarkLens 소개 애니메이션" width="100%">
+</p>
+
 건국대학교 컴퓨터공학부 졸업프로젝트 결과물입니다.
 
 MarkLens는 상표(도형·결합상표)의 출처 혼동 위험도를 외관·호칭·관념·상품 견련성 4축으로 평가하는 비상업적 교육·연구용 웹 서비스입니다.
